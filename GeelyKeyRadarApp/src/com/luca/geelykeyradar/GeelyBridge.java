@@ -109,16 +109,20 @@ final class GeelyBridge {
     static synchronized void bindKeepAlive(Context context, OfficialBrandPolicy.Brand brandMode) {
         DiagnosticLog.initialize(context);
         if (context == null) return;
-        if (brandMode == OfficialBrandPolicy.Brand.CONSUMER) {
-            bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_CONSUMER);
-        } else if (brandMode == OfficialBrandPolicy.Brand.GALAXY) {
-            bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_GALAXY);
+        if (brandMode != null && brandMode != OfficialBrandPolicy.Brand.AUTO) {
+            bindKeepAlivePackage(context, OfficialBrandPolicy.packageForBrand(brandMode));
         } else {
             if (OfficialTarget.isConsumerInstalled(context)) {
                 bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_CONSUMER);
             }
             if (OfficialTarget.isGalaxyInstalled(context)) {
                 bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_GALAXY);
+            }
+            if (OfficialTarget.isLynkcoInstalled(context)) {
+                bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_LYNKCO);
+            }
+            if (OfficialTarget.isGeometryInstalled(context)) {
+                bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_GEOMETRY);
             }
         }
     }
@@ -143,12 +147,14 @@ final class GeelyBridge {
         }
 
         try {
-            Intent dk = new Intent(ACTION_DK_START);
-            dk.setComponent(new ComponentName(pkg, GEELY_DK_SERVICE));
+            String dkClass = OfficialBrandPolicy.dkServiceClassForPackage(pkg);
+            Intent dk = OfficialBrandPolicy.DK_LEGACY_SERVICE_CLASS.equals(dkClass)
+                    ? new Intent() : new Intent(ACTION_DK_START);
+            dk.setComponent(new ComponentName(pkg, dkClass));
             boolean accepted = context.bindService(dk, KEEP_ALIVE_CONNECTION,
                     Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
             DiagnosticLog.detail("Bridge", "KEEPALIVE_BIND_REQUEST",
-                    "pkg=" + pkg + " component=DigitalKeyBgService accepted=" + accepted);
+                    "pkg=" + pkg + " component=" + dkClass + " accepted=" + accepted);
         } catch (Throwable ignored) {
             DiagnosticLog.detail("Bridge", "OPTIONAL_KEEPALIVE_BIND_ERROR", DiagnosticText.errorSummary(ignored));
         }
@@ -190,15 +196,20 @@ final class GeelyBridge {
 
         boolean consumerInstalled = OfficialTarget.isConsumerInstalled(context);
         boolean galaxyInstalled = OfficialTarget.isGalaxyInstalled(context);
-        OfficialBrandPolicy.Brand secondary = OfficialBrandPolicy.secondaryAutoBrand(
-                primaryUsed, userMode, vehicleBrand, consumerInstalled, galaxyInstalled);
-        if (secondary != null) {
-            String secPkg = OfficialBrandPolicy.packageForBrand(secondary);
-            String secAction = OfficialBrandPolicy.miuiActionForPackage(secPkg);
-            DiagnosticLog.event("Bridge", "WAKE_FALLBACK",
-                    "wake_id=" + wakeId + " brand=" + secondary + " pkg=" + secPkg + " action=" + secAction);
-            bindKeepAlivePackage(context, secPkg);
-            sendMiuiService(context, secPkg, secAction, safeCarId, scanResult, wakeId);
+        boolean lynkcoInstalled = OfficialTarget.isLynkcoInstalled(context);
+        boolean geometryInstalled = OfficialTarget.isGeometryInstalled(context);
+        List<OfficialBrandPolicy.Brand> secondaryBrands = OfficialBrandPolicy.autoFallbackBrands(
+                primaryUsed, userMode, vehicleBrand,
+                consumerInstalled, galaxyInstalled, lynkcoInstalled, geometryInstalled);
+        if (!secondaryBrands.isEmpty()) {
+            for (OfficialBrandPolicy.Brand secondary : secondaryBrands) {
+                String secPkg = OfficialBrandPolicy.packageForBrand(secondary);
+                String secAction = OfficialBrandPolicy.miuiActionForPackage(secPkg);
+                DiagnosticLog.event("Bridge", "WAKE_FALLBACK",
+                        "wake_id=" + wakeId + " brand=" + secondary + " pkg=" + secPkg + " action=" + secAction);
+                bindKeepAlivePackage(context, secPkg);
+                sendMiuiService(context, secPkg, secAction, safeCarId, scanResult, wakeId);
+            }
             return;
         }
 

@@ -128,6 +128,8 @@ public class MainActivity extends Activity {
     private TextView brandModeAutoBtn;
     private TextView brandModeConsumerBtn;
     private TextView brandModeGalaxyBtn;
+    private TextView brandModeLynkcoBtn;
+    private TextView brandModeGeometryBtn;
     private TextView garageModeSummaryView;
     private LinearLayout garageListContainer;
     private Button garageMultiAutoButton;
@@ -420,7 +422,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titles.addView(text("吉利无感钥匙", 22, COLOR_TEXT, Typeface.BOLD));
-        TextView subtitle = text("吉利汽车 · 吉利银河 · 多车无感进出", 12, COLOR_MUTED, Typeface.NORMAL);
+        TextView subtitle = text("吉利 · 银河 · 领克 · 几何 · 多车无感进出", 12, COLOR_MUTED, Typeface.NORMAL);
         LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         subtitleLp.topMargin = dp(2);
@@ -556,7 +558,7 @@ public class MainActivity extends Activity {
 
         addSection(overviewPage, "快捷控制");
         LinearLayout manualCard = card();
-        manualChannelHintView = text("打开前请先在吉利汽车或银河 App 连接车辆", 12, COLOR_MUTED, Typeface.NORMAL);
+        manualChannelHintView = text("打开前请先在对应官方 App（吉利 / 银河 / 领克 / 几何）连接车辆", 12, COLOR_MUTED, Typeface.NORMAL);
         manualCard.addView(manualChannelHintView);
         LinearLayout manualButtons = new LinearLayout(this);
         manualButtons.setOrientation(LinearLayout.HORIZONTAL);
@@ -594,7 +596,7 @@ public class MainActivity extends Activity {
         vehicleHeader.addView(garageModeSummaryView);
         vehicleCard.addView(vehicleHeader);
 
-        overviewVehicleDetailView = text("支持吉利汽车与吉利银河，可添加多台车自动无感切换", 13, COLOR_MUTED,
+        overviewVehicleDetailView = text("支持吉利、银河、领克与几何，可添加多台车自动无感切换", 13, COLOR_MUTED,
                 Typeface.NORMAL);
         LinearLayout.LayoutParams vehicleDetailLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -606,23 +608,37 @@ public class MainActivity extends Activity {
         vehicleMetaLp.topMargin = dp(6);
         vehicleCard.addView(overviewVehicleMetaView, vehicleMetaLp);
 
-        LinearLayout brandSelectorRow = new LinearLayout(this);
-        brandSelectorRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams brandRowLp = new LinearLayout.LayoutParams(
+        LinearLayout brandSelectorRow1 = new LinearLayout(this);
+        brandSelectorRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brandRow1Lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        brandRowLp.topMargin = dp(12);
-        brandModeAutoBtn = brandPillButton("双品牌自动", () -> selectGlobalBrandMode(OfficialBrandPolicy.Brand.AUTO));
+        brandRow1Lp.topMargin = dp(12);
+        brandModeAutoBtn = brandPillButton("多品牌自动", () -> selectGlobalBrandMode(OfficialBrandPolicy.Brand.AUTO));
         brandModeConsumerBtn = brandPillButton("吉利汽车", () -> selectGlobalBrandMode(OfficialBrandPolicy.Brand.CONSUMER));
         brandModeGalaxyBtn = brandPillButton("吉利银河", () -> selectGlobalBrandMode(OfficialBrandPolicy.Brand.GALAXY));
+        brandModeLynkcoBtn = brandPillButton("领克", () -> selectGlobalBrandMode(OfficialBrandPolicy.Brand.LYNKCO));
+        brandModeGeometryBtn = brandPillButton("吉利几何", () -> selectGlobalBrandMode(OfficialBrandPolicy.Brand.GEOMETRY));
         LinearLayout.LayoutParams pill1Lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
         pill1Lp.rightMargin = dp(6);
         LinearLayout.LayoutParams pill2Lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
         pill2Lp.rightMargin = dp(6);
         LinearLayout.LayoutParams pill3Lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        brandSelectorRow.addView(brandModeAutoBtn, pill1Lp);
-        brandSelectorRow.addView(brandModeConsumerBtn, pill2Lp);
-        brandSelectorRow.addView(brandModeGalaxyBtn, pill3Lp);
-        vehicleCard.addView(brandSelectorRow, brandRowLp);
+        brandSelectorRow1.addView(brandModeAutoBtn, pill1Lp);
+        brandSelectorRow1.addView(brandModeConsumerBtn, pill2Lp);
+        brandSelectorRow1.addView(brandModeGalaxyBtn, pill3Lp);
+        vehicleCard.addView(brandSelectorRow1, brandRow1Lp);
+
+        LinearLayout brandSelectorRow2 = new LinearLayout(this);
+        brandSelectorRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brandRow2Lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        brandRow2Lp.topMargin = dp(6);
+        LinearLayout.LayoutParams pill4Lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        pill4Lp.rightMargin = dp(6);
+        LinearLayout.LayoutParams pill5Lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        brandSelectorRow2.addView(brandModeLynkcoBtn, pill4Lp);
+        brandSelectorRow2.addView(brandModeGeometryBtn, pill5Lp);
+        vehicleCard.addView(brandSelectorRow2, brandRow2Lp);
 
         garageListContainer = new LinearLayout(this);
         garageListContainer.setOrientation(LinearLayout.VERTICAL);
@@ -738,8 +754,8 @@ public class MainActivity extends Activity {
     private void buildMaintenanceContent() {
         addSection(maintenancePage, "官方客户端与兼容");
         LinearLayout officialCard = card();
-        officialCard.addView(text("双品牌兼容状态", 17, COLOR_TEXT, Typeface.BOLD));
-        officialClientsDetailView = text("正在检测吉利汽车与银河 App...", 13, COLOR_MUTED, Typeface.NORMAL);
+        officialCard.addView(text("多品牌兼容状态", 17, COLOR_TEXT, Typeface.BOLD));
+        officialClientsDetailView = text("正在检测吉利 / 银河 / 领克 / 几何 App...", 13, COLOR_MUTED, Typeface.NORMAL);
         officialClientsDetailView.setLineSpacing(dp(2), 1.08f);
         officialCard.addView(officialClientsDetailView, supportLp());
         Button maintManageGarageBtn = tonalButton("添加车型或切换官方端");
@@ -1294,8 +1310,7 @@ public class MainActivity extends Activity {
         input.wakeActive = status.wakeActive;
         input.aclRecent = status.aclRecent;
         input.systemCarConnectedNoNotification = status.systemCarConnectedNoNotification;
-        input.officialAppName = OfficialBrandPolicy.PKG_CONSUMER.equals(status.activeOfficialPkg)
-                ? "吉利汽车" : "银河";
+        input.officialAppName = OfficialBrandPolicy.shortAppNameForPackage(status.activeOfficialPkg);
         input.signalFresh = status.rssi > -127 && status.rssi < 0 && status.lastSampleAgeMs >= 0L
                 && status.lastSampleAgeMs <= 3000L;
         input.pendingUnlock = status.pendingAction == PassiveKeyLogic.Action.UNLOCK;
@@ -1404,8 +1419,7 @@ public class MainActivity extends Activity {
             heroZoneView.setText("无法发现车辆");
             heroDetailView.setText("请先打开手机蓝牙，再等待车辆广播");
         } else if (status.geelyConnected) {
-            String brandApp = OfficialBrandPolicy.PKG_GALAXY.equals(status.activeOfficialPkg)
-                    ? "银河钥匙" : "吉利汽车钥匙";
+            String brandApp = OfficialBrandPolicy.shortAppNameForPackage(status.activeOfficialPkg) + "钥匙";
             heroTitleView.setText(brandApp + "已连接");
             renderHeroSignal(freshSignal, status.rssi);
             heroZoneView.setText(status.zone == null || status.zone.isEmpty()
@@ -1414,8 +1428,7 @@ public class MainActivity extends Activity {
                     ? "连接态 RSSI 已挂载 · 自动动作保持运行"
                     : "官方钥匙已连接，正在建立本应用测距通道");
         } else if (status.systemCarConnectedNoNotification) {
-            String brandApp = OfficialBrandPolicy.PKG_CONSUMER.equals(status.activeOfficialPkg)
-                    ? "吉利汽车" : "银河";
+            String brandApp = OfficialBrandPolicy.shortAppNameForPackage(status.activeOfficialPkg);
             heroTitleView.setText("蓝牙已连 · 缺少" + brandApp + "常驻通知");
             renderHeroSignal(freshSignal, status.rssi);
             heroZoneView.setText(displayZone(status.zone));
@@ -1594,6 +1607,8 @@ public class MainActivity extends Activity {
         VehicleGarage garage = store.loadGarage();
         boolean consumerInstalled = OfficialTarget.isConsumerInstalled(this);
         boolean galaxyInstalled = OfficialTarget.isGalaxyInstalled(this);
+        boolean lynkcoInstalled = OfficialTarget.isLynkcoInstalled(this);
+        boolean geometryInstalled = OfficialTarget.isGeometryInstalled(this);
         OfficialBrandPolicy.Brand activeBrand = status != null
                 ? status.activeBrand : OfficialTarget.resolveBrand(this, garage.brandMode, OfficialBrandPolicy.Brand.AUTO);
         if (heroOfficialClientBadgeView != null) {
@@ -1607,6 +1622,8 @@ public class MainActivity extends Activity {
             officialClientsDetailView.setText(
                     "吉利汽车 App（com.geely.consumer）：" + (consumerInstalled ? "已安装" : "未安装") + "\n"
                             + "银河 App（com.geelygalaxy.customer）：" + (galaxyInstalled ? "已安装" : "未安装") + "\n"
+                            + "领克 App（com.lynkco.customer）：" + (lynkcoInstalled ? "已安装" : "未安装") + "\n"
+                            + "吉利几何 App（com.geely.newenergy）：" + (geometryInstalled ? "已安装" : "未安装") + "\n"
                             + "当前选择模式：" + OfficialBrandPolicy.displayNameForBrand(garage.brandMode) + "\n"
                             + "当前车库：" + garage.profiles.size() + " 台档案（"
                             + garage.enabledCount() + " 台参与自动无感）"
@@ -1615,6 +1632,8 @@ public class MainActivity extends Activity {
         styleBrandPill(brandModeAutoBtn, garage.brandMode == OfficialBrandPolicy.Brand.AUTO);
         styleBrandPill(brandModeConsumerBtn, garage.brandMode == OfficialBrandPolicy.Brand.CONSUMER);
         styleBrandPill(brandModeGalaxyBtn, garage.brandMode == OfficialBrandPolicy.Brand.GALAXY);
+        styleBrandPill(brandModeLynkcoBtn, garage.brandMode == OfficialBrandPolicy.Brand.LYNKCO);
+        styleBrandPill(brandModeGeometryBtn, garage.brandMode == OfficialBrandPolicy.Brand.GEOMETRY);
 
         if (garageModeSummaryView != null) {
             if (!garage.learningProfileId.isEmpty()) {
@@ -1653,7 +1672,7 @@ public class MainActivity extends Activity {
         lastGarageRenderSignature = nextSig;
         garageListContainer.removeAllViews();
         if (garage.profiles.isEmpty()) {
-            TextView empty = text("车库暂无档案：点击下方“+ 添加车型 / 新车”选择吉利汽车或银河车型。",
+            TextView empty = text("车库暂无档案：点击下方“+ 添加车型 / 新车”选择吉利、银河、领克或几何车型。",
                     12, COLOR_MUTED, Typeface.NORMAL);
             empty.setPadding(dp(4), dp(6), dp(4), dp(2));
             garageListContainer.addView(empty);
@@ -1864,36 +1883,49 @@ public class MainActivity extends Activity {
                 existing != null ? existing.brand : new VehicleIdentityStore(this).getBrandMode()
         };
         content.addView(text("1. 选择官方品牌", 13, COLOR_TEXT, Typeface.BOLD));
-        LinearLayout brandRow = new LinearLayout(this);
-        brandRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+        LinearLayout brandRow1 = new LinearLayout(this);
+        brandRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams br1Lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        brLp.topMargin = dp(8);
-        final TextView[] brandBtns = new TextView[3];
+        br1Lp.topMargin = dp(8);
+        LinearLayout brandRow2 = new LinearLayout(this);
+        brandRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams br2Lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        br2Lp.topMargin = dp(6);
+        final TextView[] brandBtns = new TextView[5];
         OfficialBrandPolicy.Brand[] brandChoices = new OfficialBrandPolicy.Brand[]{
                 OfficialBrandPolicy.Brand.CONSUMER,
                 OfficialBrandPolicy.Brand.GALAXY,
+                OfficialBrandPolicy.Brand.LYNKCO,
+                OfficialBrandPolicy.Brand.GEOMETRY,
                 OfficialBrandPolicy.Brand.AUTO
         };
-        String[] brandTitles = new String[]{"吉利汽车", "吉利银河", "自动识别"};
+        String[] brandTitles = new String[]{"吉利汽车", "吉利银河", "领克", "吉利几何", "自动识别"};
         final Runnable refreshBrandBtns = () -> {
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < brandChoices.length; i++) {
                 boolean active = selectedBrand[0] == brandChoices[i];
                 styleBrandPill(brandBtns[i], active);
             }
         };
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < brandChoices.length; i++) {
             final OfficialBrandPolicy.Brand b = brandChoices[i];
             brandBtns[i] = brandPillButton(brandTitles[i], () -> {
                 selectedBrand[0] = b;
                 refreshBrandBtns.run();
             });
             LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, dp(36), 1f);
-            if (i < 2) pLp.rightMargin = dp(6);
-            brandRow.addView(brandBtns[i], pLp);
+            if (i < 3) {
+                if (i < 2) pLp.rightMargin = dp(6);
+                brandRow1.addView(brandBtns[i], pLp);
+            } else {
+                if (i == 3) pLp.rightMargin = dp(6);
+                brandRow2.addView(brandBtns[i], pLp);
+            }
         }
         refreshBrandBtns.run();
-        content.addView(brandRow, brLp);
+        content.addView(brandRow1, br1Lp);
+        content.addView(brandRow2, br2Lp);
 
         content.addView(text("2. 快捷选择车型（点击自动填充品牌与名称）", 13, COLOR_TEXT, Typeface.BOLD), supportLp());
         EditText aliasInput = new EditText(this);

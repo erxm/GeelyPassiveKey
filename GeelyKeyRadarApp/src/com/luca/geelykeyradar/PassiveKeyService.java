@@ -573,8 +573,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         status.multiCarAutoMode = garage.isMultiCarAutoMode();
         status.pinnedProfileId = garage.pinnedProfileId;
         status.learningProfileId = garage.learningProfileId;
-        String officialName = OfficialBrandPolicy.PKG_CONSUMER.equals(status.activeOfficialPkg)
-                ? "吉利汽车" : "银河";
+        String officialName = OfficialBrandPolicy.shortAppNameForPackage(status.activeOfficialPkg);
         status.zone = !serviceEnabled ? "无感进出服务已关闭"
                 : (isChargingBlocked() ? "已插充电线 · 禁止解闭锁"
                 : (signalFresh ? lastZone
@@ -833,10 +832,14 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 return "蓝牙已连到车，但未收到" + officialName
                         + "常驻通知：请去系统开启" + officialName + "的通知权限与后台保活，或开启小组件备用";
             }
-            return "通知监听已连接，但尚未读到银河钥匙通知；请保持银河连接并稍后重试";
+            String officialName = OfficialTarget.displayName(this, garage.brandMode, manualCarBrand);
+            return "通知监听已连接，但尚未读到" + officialName + "钥匙通知；请保持官方端连接并稍后重试";
         }
         if (!KeyNotificationBridgeService.isListenerConnected()) return "通知监听尚未就绪，请稍后重试";
-        if (!isOfficialConnected()) return "银河蓝牙钥匙未连接，请先在银河 App 连接车辆";
+        if (!isOfficialConnected()) {
+            String officialName = OfficialTarget.displayName(this, garage.brandMode, manualCarBrand);
+            return officialName + "蓝牙钥匙未连接，请先在" + officialName + "连接车辆";
+        }
         if (identityStore.isWidgetFallbackEnabled()) {
             String widgetReason = widgetRouteReason(action, now);
             String display = WidgetTokenPolicy.displayReason(widgetReason);
@@ -1060,6 +1063,10 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         syncGarageFromStore(resetSession);
         if (serviceEnabled) {
             GeelyBridge.bindKeepAlive(this, garage.brandMode);
+            if (identityStore.isWidgetFallbackEnabled()) {
+                WidgetTokenBridge.stop();
+                WidgetTokenBridge.start(this);
+            }
             stopBleScan();
             startBleScan();
         }
@@ -1732,11 +1739,12 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 this, ad.scanResult, ad.carId(), garage.brandMode, carBrand);
         KeyNotificationBridgeService.requestFastRescan(this, KeyNotificationBridgeService.FAST_RESCAN_WINDOW_MS);
         scheduleWakeFallback(ad, now, garage.brandMode, carBrand, usedBrand);
-        String message = result == VehicleWakeGate.Result.SEND_EARLY_NAME ? "首包完整名提前连接银河 #"
+        String wakeBrandName = OfficialBrandPolicy.shortLabel(usedBrand);
+        String message = result == VehicleWakeGate.Result.SEND_EARLY_NAME ? "首包完整名提前连接" + wakeBrandName + " #"
                 : result == VehicleWakeGate.Result.SEND_EARLY_HINT
                         ? (ad.rssi < VehicleWakeGate.NORMAL_CONNECT_MIN_RSSI
-                                ? "长时间无车弱信号提前连接银河 #" : "稳定尾号强信号提前连接银河 #")
-                : "注入广播唤醒银河 #";
+                                ? "长时间无车弱信号提前连接" + wakeBrandName + " #" : "稳定尾号强信号提前连接" + wakeBrandName + " #")
+                : "注入广播唤醒" + wakeBrandName + " #";
         message += attempts + " · " + ad.rssi + "dBm";
         if (attempts == 1) appendLog(message);
         else appendDiagnostic(message);

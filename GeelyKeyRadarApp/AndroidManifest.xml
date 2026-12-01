@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.luca.geelykeyradar"
-    android:versionCode="618"
-    android:versionName="4.6.18-min">
+    android:versionCode="619"
+    android:versionName="4.6.19-min">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -45,6 +45,8 @@
     <queries>
         <package android:name="com.geelygalaxy.customer" />
         <package android:name="com.geely.consumer" />
+        <package android:name="com.lynkco.customer" />
+        <package android:name="com.geely.newenergy" />
         <intent>
             <action android:name="com.zeekr.snc.service.action.DK_START" />
         </intent>

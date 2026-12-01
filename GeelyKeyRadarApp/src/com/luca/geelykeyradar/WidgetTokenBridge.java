@@ -90,6 +90,12 @@ final class WidgetTokenBridge {
             if (started) return;
             appContext = app;
             refreshProviderForContextLocked();
+            if (!OfficialBrandPolicy.supportsWidgetFallback(activeOfficialPkg)) {
+                status = OfficialBrandPolicy.shortAppNameForPackage(activeOfficialPkg)
+                        + " 暂不支持官方小组件备用（请使用通知栏）";
+                lastDiagnostic = "widget=unsupported_brand pkg=" + activeOfficialPkg;
+                return;
+            }
             if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
             status = "正在检查官方小组件…";
             lastDiagnostic = "widget=checking";
@@ -272,6 +278,12 @@ final class WidgetTokenBridge {
             synchronized (STATE_LOCK) {
                 appContext = app;
                 refreshProviderForContextLocked();
+                if (!OfficialBrandPolicy.supportsWidgetFallback(activeOfficialPkg)) {
+                    status = OfficialBrandPolicy.shortAppNameForPackage(activeOfficialPkg)
+                            + " 暂不支持官方小组件备用";
+                    lastDiagnostic = "widget=unsupported_brand pkg=" + activeOfficialPkg;
+                    return null;
+                }
                 if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
                 ensureHostLocked();
                 if (host == null || widgetId < 0) return null;
@@ -507,7 +519,7 @@ final class WidgetTokenBridge {
 
     private static void refreshProviderForContextLocked() {
         if (appContext == null) return;
-        String pkg = OfficialTarget.resolveConfiguredPackage(appContext);
+        String pkg = OfficialTarget.resolveWidgetPackage(appContext);
         if (!pkg.equals(activeOfficialPkg)) {
             remoteViewsSpec = null;
             iconReferenceCache = null;

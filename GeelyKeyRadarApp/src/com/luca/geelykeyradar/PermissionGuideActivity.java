@@ -73,7 +73,7 @@ public class PermissionGuideActivity extends Activity {
                 "设置 → 应用 → 吉利无感钥匙 → 通知",
                 R.drawable.ic_permission_notifications),
         LISTENER("通知使用权",
-                "读取吉利汽车 / 银河蓝牙钥匙的连接状态，并复用官方通知里的解锁/上锁按钮。",
+                "读取吉利 / 银河 / 领克 / 几何蓝牙钥匙的连接状态，并复用官方通知里的解锁/上锁按钮。",
                 "设置 → 特殊应用权限 → 通知使用权 → 吉利无感钥匙通知桥接",
                 R.drawable.ic_permission_listener),
         BATTERY("电池白名单",
@@ -638,7 +638,7 @@ public class PermissionGuideActivity extends Activity {
                         toast("无法打开官方 App");
                     }
                 } else {
-                    toast("当前容器未检测到吉利汽车或银河 App；若使用鸿蒙卓易通或隐私空间，请装在同一空间");
+                    toast("当前容器未检测到吉利 / 银河 / 领克 / 几何官方 App；若使用鸿蒙卓易通或隐私空间，请装在同一空间");
                 }
                 break;
             default:

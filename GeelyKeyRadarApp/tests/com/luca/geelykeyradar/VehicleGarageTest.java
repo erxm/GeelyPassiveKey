@@ -11,6 +11,7 @@ public final class VehicleGarageTest {
         pinnedCarExcludesOtherCars();
         explicitLearningProfileUsesLearningScan();
         duplicateUnaliasedProfilesMergeAndPreserveAliasAndPin();
+        fourBrandGarageRoutesLynkcoAndGeometry();
         System.out.println("VehicleGarageTest passed");
     }
 
@@ -115,6 +116,30 @@ public final class VehicleGarageTest {
                 && "BB:00:00:00:00:09".equals(mergedE5.identity.address),
                 "合并后应保留用户别名并采用最新已学地址");
         check("car-1".equals(deduped.pinnedProfileId), "锁定状态应随合并迁移到保留档案");
+    }
+
+
+    private static void fourBrandGarageRoutesLynkcoAndGeometry() {
+        VehicleProfile lynk = new VehicleProfile("car-lynk", "领克08", OfficialBrandPolicy.Brand.LYNKCO,
+                "领克08", VehicleIdentity.from(beacon("AA:00:00:00:00:03", "GeelyVehicle608", "08")),
+                VehicleLearningState.CONNECTED, true);
+        VehicleProfile geo = new VehicleProfile("car-geo", "几何E", OfficialBrandPolicy.Brand.GEOMETRY,
+                "几何E", VehicleIdentity.from(beacon("AA:00:00:00:00:04", "GeelyVehicle719", "19")),
+                VehicleLearningState.CONNECTED, true);
+        VehicleGarage garage = new VehicleGarage(
+                Arrays.asList(consumerCar(), galaxyCar(), lynk, geo),
+                "", "", OfficialBrandPolicy.Brand.AUTO);
+        check(garage.isMultiCarAutoMode() && garage.enabledCount() == 4, "四品牌四车均应参与多车自动模式");
+        VehicleGarage.MatchResult mLynk = garage.matchBest(
+                beacon("CC:00:00:00:00:33", "GeelyVehicle608", "08"));
+        VehicleGarage.MatchResult mGeo = garage.matchBest(
+                beacon("AA:00:00:00:00:04", "", "19"));
+        check(mLynk != null && "car-lynk".equals(mLynk.profile.id)
+                        && mLynk.profile.brand == OfficialBrandPolicy.Brand.LYNKCO,
+                "608 应精确路由到领克08档案");
+        check(mGeo != null && "car-geo".equals(mGeo.profile.id)
+                        && mGeo.profile.brand == OfficialBrandPolicy.Brand.GEOMETRY,
+                "地址匹配应精确路由到几何E档案");
     }
 
     private static VehicleBeacon beacon(String address, String name, String tail) {

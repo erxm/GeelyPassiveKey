@@ -97,15 +97,22 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
         final int tvStatusDisconn;
         final int tvStatusNo;
         final int tvUnlock;
+        final int btnUnlock;
+        final int btnLock;
+        final int tvKeyId;
 
         OfficialNotifIds(int layoutLockUnlock, int tvLock, int tvStatusConn,
-                         int tvStatusDisconn, int tvStatusNo, int tvUnlock) {
+                         int tvStatusDisconn, int tvStatusNo, int tvUnlock,
+                         int btnUnlock, int btnLock, int tvKeyId) {
             this.layoutLockUnlock = layoutLockUnlock;
             this.tvLock = tvLock;
             this.tvStatusConn = tvStatusConn;
             this.tvStatusDisconn = tvStatusDisconn;
             this.tvStatusNo = tvStatusNo;
             this.tvUnlock = tvUnlock;
+            this.btnUnlock = btnUnlock;
+            this.btnLock = btnLock;
+            this.tvKeyId = tvKeyId;
         }
     }
 
@@ -452,7 +459,7 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
         if (officialPkg == null || officialPkg.isEmpty()) {
             return new OfficialNotifIds(ID_NOTIF_LAYOUT_LOCK_UNLOCK, ID_NOTIF_TV_LOCK,
                     ID_NOTIF_TV_STATUS_CONN, ID_NOTIF_TV_STATUS_DISCONN,
-                    ID_NOTIF_TV_STATUS_NO, ID_NOTIF_TV_UNLOCK);
+                    ID_NOTIF_TV_STATUS_NO, ID_NOTIF_TV_UNLOCK, 0, 0, 0);
         }
         synchronized (NOTIF_IDS_BY_PKG) {
             OfficialNotifIds cached = NOTIF_IDS_BY_PKG.get(officialPkg);
@@ -464,6 +471,9 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
         int disconn = ID_NOTIF_TV_STATUS_DISCONN;
         int no = ID_NOTIF_TV_STATUS_NO;
         int unlock = ID_NOTIF_TV_UNLOCK;
+        int btnUnlock = 0;
+        int btnLock = 0;
+        int tvKeyId = 0;
         if (context != null) {
             try {
                 Context official = context.createPackageContext(officialPkg, Context.CONTEXT_IGNORE_SECURITY);
@@ -480,15 +490,20 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
                 if (v != 0) no = v;
                 v = res.getIdentifier("notif_tv_unlock", "id", officialPkg);
                 if (v != 0) unlock = v;
+                btnUnlock = res.getIdentifier("btn_unlock", "id", officialPkg);
+                btnLock = res.getIdentifier("btn_lock", "id", officialPkg);
+                tvKeyId = res.getIdentifier("tv_keyid", "id", officialPkg);
                 DiagnosticLog.event("Notification", "OFFICIAL_IDS",
                         "pkg=" + officialPkg + " unlock=" + unlock + " lock=" + lock
-                                + " conn=" + conn + " disconn=" + disconn + " layout=" + layout);
+                                + " conn=" + conn + " disconn=" + disconn + " layout=" + layout
+                                + " btn_unlock=" + btnUnlock + " btn_lock=" + btnLock);
             } catch (Throwable t) {
                 DiagnosticLog.event("Notification", "OFFICIAL_IDS_FAILED",
                         "pkg=" + officialPkg + " err=" + t.getClass().getSimpleName());
             }
         }
-        OfficialNotifIds resolved = new OfficialNotifIds(layout, lock, conn, disconn, no, unlock);
+        OfficialNotifIds resolved = new OfficialNotifIds(layout, lock, conn, disconn, no, unlock,
+                btnUnlock, btnLock, tvKeyId);
         synchronized (NOTIF_IDS_BY_PKG) {
             NOTIF_IDS_BY_PKG.put(officialPkg, resolved);
         }
@@ -1205,7 +1220,9 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
                 }
 
                 View unlockView = root.findViewById(ids.tvUnlock);
+                if (unlockView == null && ids.btnUnlock != 0) unlockView = root.findViewById(ids.btnUnlock);
                 View lockView = root.findViewById(ids.tvLock);
+                if (lockView == null && ids.btnLock != 0) lockView = root.findViewById(ids.btnLock);
 
                 View[] discoveredByText = new View[2]; // [0]=unlock, [1]=lock
                 Boolean[] connByText = new Boolean[1];
@@ -1259,12 +1276,14 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
                         }
                     }
 
-                    if (viewId == ids.tvLock || viewId == ids.tvUnlock
+                    boolean isLockId = viewId == ids.tvLock || (ids.btnLock != 0 && viewId == ids.btnLock);
+                    boolean isUnlockId = viewId == ids.tvUnlock || (ids.btnUnlock != 0 && viewId == ids.btnUnlock);
+                    if (isLockId || isUnlockId
                             || className.contains("SetOnClickResponse") || className.contains("SetOnClickPendingIntent")) {
                         PendingIntent pi = extractPendingIntentFromAction(action);
                         if (pi != null) {
-                            if (viewId == ids.tvLock) parsedLockPi = pi;
-                            else if (viewId == ids.tvUnlock) parsedUnlockPi = pi;
+                            if (isLockId && parsedLockPi == null) parsedLockPi = pi;
+                            else if (isUnlockId && parsedUnlockPi == null) parsedUnlockPi = pi;
                         }
                     }
                 }
@@ -1275,6 +1294,13 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
 
         if (connVisible == null && textConnectionHint != null) {
             connVisible = textConnectionHint;
+        }
+        // 旧代 DigtalKeyService（吉利几何）仅在已连接态使用 layout_notification_bar 展示 btn_unlock/btn_lock，
+        // 标题栏 tv_keyid 为静态 "[ Digtal Key ]" 时，以实际按钮就绪作为已连接态依据。
+        if (connVisible == null && OfficialBrandPolicy.PKG_GEOMETRY.equals(pkg)
+                && (parsedUnlockPi != null || parsedLockPi != null
+                || (parsedUnlockView != null && parsedLockView != null))) {
+            connVisible = Boolean.TRUE;
         }
         boolean thisConnected = Boolean.TRUE.equals(connVisible);
         synchronized (PACKAGE_CONNECTED_MAP) {
@@ -1383,14 +1409,16 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
             String text = (cs != null) ? cs.toString().trim() : "";
             if (!text.isEmpty()) {
                 inspectTextForVehicleStatus(text);
-                if ("解锁".equals(text)) {
+                NotificationTextParser.ButtonRole role = NotificationTextParser.classifyButtonText(text);
+                if (role == NotificationTextParser.ButtonRole.UNLOCK) {
                     discoveredButtons[0] = view;
-                } else if ("上锁".equals(text) || "闭锁".equals(text)) {
+                } else if (role == NotificationTextParser.ButtonRole.LOCK) {
                     discoveredButtons[1] = view;
                 } else if (view.getVisibility() == View.VISIBLE) {
-                    if (text.contains("已连接")) {
+                    Boolean parsedConn = NotificationTextParser.parseConnectionHint(text);
+                    if (Boolean.TRUE.equals(parsedConn)) {
                         connByText[0] = true;
-                    } else if (text.contains("未连接") && connByText[0] == null) {
+                    } else if (Boolean.FALSE.equals(parsedConn) && connByText[0] == null) {
                         connByText[0] = false;
                     }
                 }
@@ -1570,32 +1598,20 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
     /** 更新当前可见车辆状态，相同的行驶文案也刷新观测时间。 */
     private void inspectTextForVehicleStatus(String text) {
         if (text == null || text.isEmpty()) return;
-        String newPark = null;
-        if (text.contains("行驶中")) {
-            newPark = "行驶中";
-        } else if (text.contains("充电中")) {
-            newPark = "充电中";
-        } else if (text.contains("放电中")) {
-            newPark = "放电中";
-        } else if (text.contains("已插枪")) {
-            newPark = "已插枪";
-        } else if (text.contains("已驻车")) {
-            newPark = "已驻车";
-        }
+        String newPark = NotificationTextParser.parseParkStatus(text);
         if (newPark != null) {
             lastObservedParkStatus = newPark;
             lastObservedParkStatusAtMs = SystemClock.elapsedRealtime();
         }
-        if (text.contains("已上锁") || text.contains("已闭锁") || text.contains("已锁车")) {
-            lastObservedLockHint = "LOCKED";
-            lastObservedLockHintAtMs = SystemClock.elapsedRealtime();
-        } else if (text.contains("已解锁") || text.contains("未上锁") || text.contains("未闭锁")) {
-            lastObservedLockHint = "UNLOCKED";
+        String newLockHint = NotificationTextParser.parseLockHint(text);
+        if (newLockHint != null) {
+            lastObservedLockHint = newLockHint;
             lastObservedLockHintAtMs = SystemClock.elapsedRealtime();
         }
-        if (text.contains("未连接") || text.contains("已断开")) {
+        Boolean connHint = NotificationTextParser.parseConnectionHint(text);
+        if (Boolean.FALSE.equals(connHint)) {
             textConnectionHint = false;
-        } else if (text.contains("已连接")) {
+        } else if (Boolean.TRUE.equals(connHint)) {
             textConnectionHint = true;
         }
     }
