@@ -63,6 +63,8 @@ final class LiveActivity {
         boolean gattConnected;
         boolean wakeActive;
         boolean aclRecent;
+        boolean systemCarConnectedNoNotification;
+        String officialAppName = "银河";
         boolean signalFresh;
         boolean pendingUnlock;
         boolean pendingLock;
@@ -185,11 +187,19 @@ final class LiveActivity {
         }
         if (value.pendingUnlock) {
             if (!value.geelyConnected) {
+                if (value.systemCarConnectedNoNotification) {
+                    return result(Stage.WAITING_AUTH, "缺通知",
+                            "蓝牙已连到车，未收到" + safeApp(value.officialAppName) + "常驻通知",
+                            value.widgetFallbackEnabled && value.widgetReady
+                                    ? "可改用小组件备用，或开启" + safeApp(value.officialAppName) + "通知权限与后台保活"
+                                    : "请在系统开启" + safeApp(value.officialAppName) + "通知权限与后台保活，或启用小组件备用",
+                            Tone.WARNING);
+                }
                 return value.aclRecent
-                        ? result(Stage.WAITING_AUTH, "连接", "发现车辆，正在等待银河鉴权",
-                        "蓝牙链路已建立，正在等待官方 V2 钥匙就绪", Tone.PROGRESS)
-                        : result(Stage.CONNECTING_OFFICIAL, "连接", "已确认靠近，正在连接银河钥匙",
-                        "已把车辆广播交给银河 MiuiService", Tone.PROGRESS);
+                        ? result(Stage.WAITING_AUTH, "连接", "发现车辆，正在等待" + safeApp(value.officialAppName) + "鉴权",
+                        "蓝牙链路已建立，正在等待官方钥匙就绪", Tone.PROGRESS)
+                        : result(Stage.CONNECTING_OFFICIAL, "连接", "已确认靠近，正在连接" + safeApp(value.officialAppName) + "钥匙",
+                        "已把车辆广播交给" + safeApp(value.officialAppName) + " MiuiService", Tone.PROGRESS);
             }
             if ("WAIT_BUTTON".equals(value.pendingWaitReason)) {
                 return result(Stage.WAITING_UNLOCK_BUTTON, "就绪", "银河已连接，正在等待解锁按钮",
@@ -226,11 +236,19 @@ final class LiveActivity {
             return result(Stage.PREPARING_LOCK, "上锁", "正在准备上锁指令",
                     "正在复核远离证据和官方通知按钮", Tone.PROGRESS);
         }
+        if (!value.geelyConnected && value.systemCarConnectedNoNotification) {
+            return result(Stage.WAITING_AUTH, "缺通知",
+                    "蓝牙已连到车，未收到" + safeApp(value.officialAppName) + "常驻通知",
+                    value.widgetFallbackEnabled && value.widgetReady
+                            ? "小组件备用已就绪；建议同时开启" + safeApp(value.officialAppName) + "通知权限与后台保活"
+                            : "请在系统设置开启" + safeApp(value.officialAppName) + "的通知权限与后台保活，或启用小组件备用",
+                    Tone.WARNING);
+        }
         if (value.wakeActive || (value.wakeAgeMs >= 0L && value.wakeAgeMs <= WAKE_VISIBLE_MS)) {
             return value.aclRecent
-                    ? result(Stage.WAITING_AUTH, "连接", "发现车辆，正在等待银河鉴权",
+                    ? result(Stage.WAITING_AUTH, "连接", "发现车辆，正在等待" + safeApp(value.officialAppName) + "鉴权",
                     "蓝牙链路已建立，正在等待 V2 钥匙连接完成", Tone.PROGRESS)
-                    : result(Stage.WAKING_OFFICIAL, "发现", "发现车辆，正在唤醒银河",
+                    : result(Stage.WAKING_OFFICIAL, "发现", "发现车辆，正在唤醒" + safeApp(value.officialAppName),
                     "RSSI " + signal(value.rssi) + " · 已交给官方 MiuiService", Tone.PROGRESS);
         }
         if (value.geelyConnected) {
@@ -363,6 +381,10 @@ final class LiveActivity {
     private static String zoneSuffix(String zone) {
         if (zone == null || zone.trim().isEmpty()) return "";
         return " · " + zone.replace(" (无信号)", "").replace("（无信号）", "").trim();
+    }
+
+    private static String safeApp(String appName) {
+        return appName == null || appName.trim().isEmpty() ? "银河" : appName.trim();
     }
 
     private static String sourceText(String source) {

@@ -32,6 +32,7 @@ public final class VehicleWakeGateTest {
         weakFarFieldFailureRecoversOnNearApproach();
         closeDoorNearApproachShortensMidRangeCooldown();
         pureFdfdNamedVehicleWakesOnNearPacket();
+        distantOtherGeelyAutoIgnoredWhileNearRotatedAllowed();
         System.out.println("VehicleWakeGateTest passed");
     }
 
@@ -582,6 +583,31 @@ public final class VehicleWakeGateTest {
         targets.observe(rotatedFdfd, 1000);
         check(gate.claim(rotatedFdfd, pureFdfdKnown, true, false, true, 1000) == VehicleWakeGate.Result.SEND_EARLY_NAME,
                 "已学纯FDFD+NAME车型轮换MAC后，近场完整名可直接提前唤醒");
+    }
+
+    /** 已学星愿 GeelyAuto 过滤远场（<-85）邻车干扰，保留近场轮换唤醒能力。 */
+    private static void distantOtherGeelyAutoIgnoredWhileNearRotatedAllowed() {
+        VehicleIdentity learnedStarwish = VehicleIdentity.from(
+                VehicleBeacon.parse(OLD, "GeelyAuto", -70, 100, null, null, null, true));
+        VehicleTargetSelector<VehicleBeacon> targets = new VehicleTargetSelector<>();
+        VehicleWakeGate<VehicleBeacon> gate = new VehicleWakeGate<>(targets);
+        VehicleBeacon farNeighbor = VehicleBeacon.parse(OTHER, "GeelyAuto", -94, 1000, null, null, null, true);
+        VehicleBeacon farNeighbor2 = VehicleBeacon.parse(OTHER, "GeelyAuto", -93, 2600, null, null, null, true);
+        targets.observe(farNeighbor, 1000);
+        targets.observe(farNeighbor2, 2600);
+        check(targets.select(learnedStarwish, false, 2600) == null,
+                "已学星愿不应选中 -93 dBm 远场陌生 GeelyAuto");
+        check(gate.claim(farNeighbor2, learnedStarwish, true, false, true, 2600) == VehicleWakeGate.Result.WEAK_SIGNAL,
+                "已学星愿应拦截 -93 dBm 远场他车 GeelyAuto 误唤醒");
+
+        VehicleBeacon nearRotated = VehicleBeacon.parse(NEW, "GeelyAuto", -74, 3000, null, null, null, true);
+        VehicleBeacon nearRotated2 = VehicleBeacon.parse(NEW, "GeelyAuto", -72, 4600, null, null, null, true);
+        targets.observe(nearRotated, 3000);
+        targets.observe(nearRotated2, 4600);
+        check(targets.select(learnedStarwish, false, 4600) != null,
+                "近场（>=-85）GeelyAuto 轮换仍应被选中唤醒");
+        check(gate.claim(nearRotated2, learnedStarwish, true, false, true, 4600) == VehicleWakeGate.Result.SEND_SELECTED,
+                "近场 GeelyAuto 轮换仍允许唤醒官方");
     }
 
     /** 新建独立首包场景，避免失败冷却或上一个候选污染反例。 */

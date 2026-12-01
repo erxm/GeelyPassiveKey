@@ -13,6 +13,7 @@ public final class LiveActivityTest {
         tracePreservesShortStages();
         lockConfirmationTrace();
         listenerDownPastGracePromptsUserToggle();
+        systemCarConnectedWithoutOfficialNotificationPromptsUser();
         System.out.println("LiveActivityTest passed");
     }
 
@@ -206,6 +207,18 @@ public final class LiveActivityTest {
                 && withWidget.tone == LiveActivity.Tone.WARNING
                 && withWidget.detail.contains("重开通知使用权"),
                 "启用小组件备用时也应提示重开通知使用权并标明小组件备用");
+    }
+
+    private static void systemCarConnectedWithoutOfficialNotificationPromptsUser() {
+        LiveActivity.Input input = new LiveActivity.Input();
+        input.geelyConnected = false;
+        input.systemCarConnectedNoNotification = true;
+        input.officialAppName = "银河";
+        LiveActivity.Result res = LiveActivity.resolve(input);
+        check(res.stage == LiveActivity.Stage.WAITING_AUTH
+                && res.tone == LiveActivity.Tone.WARNING
+                && res.title.contains("未收到银河常驻通知"),
+                "蓝牙已连到车但缺官方通知时应明确提示开启银河通知权限与保活");
     }
 
     private static void check(boolean condition, String message) {

@@ -1293,6 +1293,9 @@ public class MainActivity extends Activity {
         input.gattConnected = status.gattConnected;
         input.wakeActive = status.wakeActive;
         input.aclRecent = status.aclRecent;
+        input.systemCarConnectedNoNotification = status.systemCarConnectedNoNotification;
+        input.officialAppName = OfficialBrandPolicy.PKG_CONSUMER.equals(status.activeOfficialPkg)
+                ? "吉利汽车" : "银河";
         input.signalFresh = status.rssi > -127 && status.rssi < 0 && status.lastSampleAgeMs >= 0L
                 && status.lastSampleAgeMs <= 3000L;
         input.pendingUnlock = status.pendingAction == PassiveKeyLogic.Action.UNLOCK;
@@ -1410,6 +1413,13 @@ public class MainActivity extends Activity {
             heroDetailView.setText(status.gattConnected
                     ? "连接态 RSSI 已挂载 · 自动动作保持运行"
                     : "官方钥匙已连接，正在建立本应用测距通道");
+        } else if (status.systemCarConnectedNoNotification) {
+            String brandApp = OfficialBrandPolicy.PKG_CONSUMER.equals(status.activeOfficialPkg)
+                    ? "吉利汽车" : "银河";
+            heroTitleView.setText("蓝牙已连 · 缺少" + brandApp + "常驻通知");
+            renderHeroSignal(freshSignal, status.rssi);
+            heroZoneView.setText(displayZone(status.zone));
+            heroDetailView.setText("请在系统设置开启" + brandApp + "的通知权限与后台保活，或在维护页启用小组件备用");
         } else {
             heroTitleView.setText(status.scanning ? "正在等待车辆" : "服务正在恢复扫描");
             renderHeroSignal(freshSignal, status.rssi);

@@ -97,6 +97,7 @@ final class VehicleWakeGate<T extends VehicleBeacon> {
         if (targets.isConnectionCooling(ad.address, ad.rssi, nowMs)) return result(Result.CANDIDATE_COOLDOWN);
         boolean selected = targets.isSelected(ad);
         if (ad.rssi < minimumRssi || ad.rssi >= 0) return result(Result.WEAK_SIGNAL);
+        if (VehicleTargetSelector.isWeakUnverifiedGeelyAuto(known, ad)) return result(Result.WEAK_SIGNAL);
         earlyReason = targets.earlyConnectionReason(known, ad, advertisedName, nowMs);
         // 当前MAC已被普通选择，已学习本车主路径可立即连接，不应被-95强加第二道等待。
         if (selected && strongIdentity && "LEARNED_ADDRESS_FRESH".equals(earlyReason)) {

@@ -141,6 +141,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private volatile boolean geelyConnected = false;
     private volatile boolean gattConnected = false;
     private volatile boolean waitForDisconnectToLearn = false;
+    private volatile long systemPeerConnectedSinceMs = 0L;
+    private volatile String systemPeerConnectedAddress = "";
+    private volatile long lastSystemGattCheckAtMs = 0L;
     private boolean receiverRegistered = false;
 
     private volatile long lastTargetAdvertAtMs = 0L;
@@ -320,6 +323,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         public String pinnedProfileId = "";
         public String learningProfileId = "";
         public long listenerDownMs;
+        public boolean systemCarConnectedNoNotification;
     }
 
     /** 一次车控尝试只返回一个已发送 token 源和结果。 */
@@ -569,9 +573,14 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         status.multiCarAutoMode = garage.isMultiCarAutoMode();
         status.pinnedProfileId = garage.pinnedProfileId;
         status.learningProfileId = garage.learningProfileId;
+        String officialName = OfficialBrandPolicy.PKG_CONSUMER.equals(status.activeOfficialPkg)
+                ? "吉利汽车" : "银河";
         status.zone = !serviceEnabled ? "无感进出服务已关闭"
                 : (isChargingBlocked() ? "已插充电线 · 禁止解闭锁"
-                : (signalFresh ? lastZone : "不在车辆附近 (无信号)"));
+                : (signalFresh ? lastZone
+                : (status.systemCarConnectedNoNotification
+                ? ("蓝牙已连到车 · 缺少" + officialName + "常驻通知")
+                : "不在车辆附近 (无信号)")));
         status.lastAction = lastAction;
         status.source = signalFresh ? lastSource : "";
         status.lastControlSource = lastControlSource;
@@ -579,6 +588,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 : authObserverNotifyReady ? "NOTIFY_READY"
                 : authObservationActive ? "OBSERVING" : "IDLE";
         status.listenerDownMs = KeyNotificationBridgeService.getListenerDownDurationMs();
+        status.systemCarConnectedNoNotification = isSystemCarConnectedWithoutOfficialNotification(now);
         status.buttonDiag = KeyNotificationBridgeService.getLastButtonCaptureDiag();
         status.learningSource = identityStore.getLearningSource();
         status.learningMessage = learningMessage();
@@ -818,6 +828,11 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         }
         if (!KeyNotificationBridgeService.isNotificationListenerEnabled(this)) return "请先开启本应用的通知使用权";
         if (!KeyNotificationBridgeService.isGeelyNotificationPresent()) {
+            if (isSystemCarConnectedWithoutOfficialNotification(now)) {
+                String officialName = OfficialTarget.displayName(this, garage.brandMode, manualCarBrand);
+                return "蓝牙已连到车，但未收到" + officialName
+                        + "常驻通知：请去系统开启" + officialName + "的通知权限与后台保活，或开启小组件备用";
+            }
             return "通知监听已连接，但尚未读到银河钥匙通知；请保持银河连接并稍后重试";
         }
         if (!KeyNotificationBridgeService.isListenerConnected()) return "通知监听尚未就绪，请稍后重试";
@@ -983,6 +998,8 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             rssiFilter = new RssiFilter();
             lastSampleAtMs = 0L;
             activeTargetAddress = "";
+            systemPeerConnectedSinceMs = 0L;
+            systemPeerConnectedAddress = "";
             geelyConnected = false;
             officialReadyGate.onConnectionChanged(false);
             lastAction = "服务已启用，等待车辆";
@@ -1897,6 +1914,12 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             }
         }
         waitForDisconnectToLearn = false;
+        if (!geelyConnected && identity != null && VehicleLearningState.hasAddress(identity.address)) {
+            if (systemPeerConnectedSinceMs == 0L || !identity.address.equalsIgnoreCase(systemPeerConnectedAddress)) {
+                systemPeerConnectedSinceMs = now;
+                systemPeerConnectedAddress = identity.address;
+            }
+        }
         GeelyAdvertisement wakeEvidence = lastWakeAttemptAd != null
                 && identity.address.equalsIgnoreCase(lastWakeAttemptAddress) ? lastWakeAttemptAd : null;
         lastWakeAttemptAddress = "";
@@ -2874,6 +2897,35 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         }
     }
 
+    /** 判断系统 GATT/ACL 是否已连上本车，但官方 App 超过 5 秒仍未发出常驻通知。 */
+    private boolean isSystemCarConnectedWithoutOfficialNotification(long now) {
+        if (!serviceEnabled || !running || geelyConnected || !hasCompleteIdentity()) return false;
+        if (KeyNotificationBridgeService.isGeelyNotificationPresent()) return false;
+        if (now - lastSystemGattCheckAtMs >= 2500L) {
+            lastSystemGattCheckAtMs = now;
+            boolean inGatt = false;
+            for (ConnectedPeerSelector.Peer peer : currentGattPeers()) {
+                if (identity.address.equalsIgnoreCase(peer.address)) {
+                    inGatt = true;
+                    break;
+                }
+            }
+            if (inGatt) {
+                if (systemPeerConnectedSinceMs == 0L
+                        || !identity.address.equalsIgnoreCase(systemPeerConnectedAddress)) {
+                    systemPeerConnectedSinceMs = now;
+                    systemPeerConnectedAddress = identity.address;
+                }
+            } else if (systemPeerConnectedSinceMs > 0L
+                    && !wakeGate.hasRecentAclHandshake(identity.address, now)
+                    && now - systemPeerConnectedSinceMs > 15_000L) {
+                systemPeerConnectedSinceMs = 0L;
+                systemPeerConnectedAddress = "";
+            }
+        }
+        return systemPeerConnectedSinceMs > 0L && (now - systemPeerConnectedSinceMs) >= 5000L;
+    }
+
     /** 只选择唯一可验证的本车连接，不将系统列表中第一辆同品牌车覆盖成本车地址。 */
     private String resolveGattAddress() {
         // 车机蓝牙地址可能轮换。先用系统 GATT 连接列表按名称/同MAC候选证据校正，
@@ -3266,6 +3318,8 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                     clearWakeState();
                     clearGattAuthObservation("bluetooth_off", true);
                     geelyConnected = false;
+                    systemPeerConnectedSinceMs = 0L;
+                    systemPeerConnectedAddress = "";
                     stopBleScan();
                     closeGatt("蓝牙关闭");
                     logic.onBluetoothReset(now);
@@ -3377,6 +3431,10 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         lastObservedCarDevice = device;
         lastObservedBleMac = addr;
         if (connected) {
+            if (systemPeerConnectedSinceMs == 0L || !addr.equalsIgnoreCase(systemPeerConnectedAddress)) {
+                systemPeerConnectedSinceMs = now;
+                systemPeerConnectedAddress = addr;
+            }
             wakeGate.onAclConnected(addr, now);
             KeyNotificationBridgeService.requestFastRescan(this, KeyNotificationBridgeService.FAST_RESCAN_WINDOW_MS);
             scheduleAuthObserver(device);
@@ -3403,6 +3461,10 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                     + " name_id=" + DiagnosticLog.fingerprint(name));
             logic.onSignalLost(now);
             wakeGate.onAclDisconnected(addr);
+            if (addr.equalsIgnoreCase(systemPeerConnectedAddress)) {
+                systemPeerConnectedSinceMs = 0L;
+                systemPeerConnectedAddress = "";
+            }
             if (addr.equalsIgnoreCase(authObservationAddress)) clearGattAuthObservation("acl_disconnected", true);
             cancelPendingControl("本车底层蓝牙已断开");
             closeGatt("底层 ACL 断开");

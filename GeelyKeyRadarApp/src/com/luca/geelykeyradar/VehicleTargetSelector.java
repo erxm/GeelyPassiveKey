@@ -325,6 +325,7 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
     /** 首次找车先观察；地址轮换的完整名称需确认，弱线索只允许尝试官方鉴权。 */
     private boolean eligible(VehicleIdentity known, Entry<T> entry, long nowMs) {
         if (entry.latest.rssi <= -105 || entry.latest.rssi >= 0) return false;
+        if (isWeakUnverifiedGeelyAuto(known, entry.latest)) return false;
         VehicleIdentity.Match match = known == null ? VehicleIdentity.Match.HINT : match(known, entry, nowMs);
         // 已学地址允许-105..-95进入候选，仅用于长时无车后的官方连接宽限；RSSI授权仍单独要求已知身份。
         boolean learnedAddress = known != null && match == VehicleIdentity.Match.ADDRESS;
@@ -340,6 +341,15 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
         }
         return match == VehicleIdentity.Match.HINT && entry.sightings >= 2
                 && entry.latest.seenAtMs - entry.firstSeenAtMs >= OBSERVATION_MS;
+    }
+
+    /** 已学星愿 GeelyAuto 无尾号和厂商字段，不同 MAC 的远场弱包（<-85 dBm）视为邻车干扰，避免反复误唤醒。 */
+    static boolean isWeakUnverifiedGeelyAuto(VehicleIdentity known, VehicleBeacon ad) {
+        if (known == null || ad == null) return false;
+        if (!VehicleLearningState.hasAddress(known.address)) return false;
+        if (!VehicleBeacon.isGeelyAutoName(known.name) || !VehicleBeacon.isGeelyAutoName(ad.name)) return false;
+        if (known.address.equalsIgnoreCase(ad.address)) return false;
+        return ad.rssi < -85;
     }
 
     /** 只有实际切换地址才重置尝试预算，同地址持续广播绝不改变selectedAtMs。 */
