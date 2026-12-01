@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.luca.geelykeyradar"
-    android:versionCode="615"
-    android:versionName="4.6.15-min">
+    android:versionCode="616"
+    android:versionName="4.6.16-min">
 
     <uses-sdk
         android:minSdkVersion="29"
