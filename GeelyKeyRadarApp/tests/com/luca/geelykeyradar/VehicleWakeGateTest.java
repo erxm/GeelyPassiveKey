@@ -29,6 +29,9 @@ public final class VehicleWakeGateTest {
         candidateDiagnosticsDescribeRealNameEvidence();
         configuredConnectionThresholdOnlyGatesWakeup();
         earlyNeighborDoesNotChangeLockPipeline();
+        weakFarFieldFailureRecoversOnNearApproach();
+        closeDoorNearApproachShortensMidRangeCooldown();
+        pureFdfdNamedVehicleWakesOnNearPacket();
         System.out.println("VehicleWakeGateTest passed");
     }
 
@@ -523,6 +526,62 @@ public final class VehicleWakeGateTest {
             }
         }
         check(lockAt == 17000, "上锁基线保持远场开始后7秒，口袋补偿不进入上锁距离");
+    }
+
+    /** 远场弱包（-95..-88）超时进入冷却后，五秒后走近车旁（>=-80）立即解除冷却恢复唤醒。 */
+    private static void weakFarFieldFailureRecoversOnNearApproach() {
+        VehicleIdentity known = known();
+        VehicleTargetSelector<VehicleBeacon> targets = new VehicleTargetSelector<>();
+        VehicleWakeGate<VehicleBeacon> gate = new VehicleWakeGate<>(targets);
+        VehicleBeacon far1 = named(NEW, -94, 1000, PREFIX);
+        targets.observe(far1, 1000);
+        targets.select(known, false, 1000);
+        check(gate.claim(far1, known, true, false, true, 1000) == VehicleWakeGate.Result.SEND_EARLY_NAME,
+                "远场首次尝试允许唤醒");
+        VehicleBeacon far2 = named(NEW, -88, 1600, PREFIX);
+        targets.observe(far2, 1600);
+        check(targets.select(known, false, 1600) != null, "远场同名确认");
+        check(gate.maintain(known, 13000).equals(NEW), "12秒远场尝试预算到期");
+        check(targets.isConnectionCooling(NEW, 13000), "刚超时仍处于冷却");
+        VehicleBeacon tooEarlyNear = named(NEW, -72, 15000, PREFIX);
+        targets.observe(tooEarlyNear, 15000);
+        check(gate.claim(tooEarlyNear, known, true, false, true, 15000) == VehicleWakeGate.Result.CANDIDATE_COOLDOWN,
+                "5秒防抖期内即使走近也不立即轰炸");
+        VehicleBeacon nearApproach = named(NEW, -74, 18000, PREFIX);
+        targets.observe(nearApproach, 18000);
+        check(gate.claim(nearApproach, known, true, false, true, 18000) == VehicleWakeGate.Result.SEND_EARLY_NAME,
+                "远场失败5秒后走近到-74dBm应立即解除30秒冷却，不再在车旁罚站");
+    }
+
+    /** 中距失败后人贴近车门（>=-72 dBm），6秒后即可重新唤醒。 */
+    private static void closeDoorNearApproachShortensMidRangeCooldown() {
+        VehicleIdentity known = known();
+        VehicleTargetSelector<VehicleBeacon> targets = new VehicleTargetSelector<>();
+        VehicleWakeGate<VehicleBeacon> gate = new VehicleWakeGate<>(targets);
+        VehicleBeacon mid = named(NEW, -78, 1000, PREFIX);
+        targets.observe(mid, 1000);
+        gate.claim(mid, known, true, false, true, 1000);
+        check(gate.maintain(known, 13000).equals(NEW), "12秒到期");
+        VehicleBeacon stillMid = named(NEW, -78, 19500, PREFIX);
+        targets.observe(stillMid, 19500);
+        check(gate.claim(stillMid, known, true, false, true, 19500) == VehicleWakeGate.Result.CANDIDATE_COOLDOWN,
+                "仍是-78dBm中距时维持原冷却");
+        VehicleBeacon atDoor = named(NEW, -68, 19500, PREFIX);
+        targets.observe(atDoor, 19500);
+        check(gate.claim(atDoor, known, true, false, true, 19500) == VehicleWakeGate.Result.SEND_EARLY_NAME,
+                "贴近车门-68dBm且距失败>=6秒时缩短冷却恢复唤醒");
+    }
+
+    /** 纯 FDFD+NAME（无厂商字段）车型轮换 MAC 后，近场完整名首包可直接唤醒。 */
+    private static void pureFdfdNamedVehicleWakesOnNearPacket() {
+        VehicleIdentity pureFdfdKnown = VehicleIdentity.from(
+                VehicleBeacon.parse(OLD, NAME, -75, 100, null, null, null, true));
+        VehicleTargetSelector<VehicleBeacon> targets = new VehicleTargetSelector<>();
+        VehicleWakeGate<VehicleBeacon> gate = new VehicleWakeGate<>(targets);
+        VehicleBeacon rotatedFdfd = VehicleBeacon.parse(NEW, NAME, -76, 1000, null, null, null, true);
+        targets.observe(rotatedFdfd, 1000);
+        check(gate.claim(rotatedFdfd, pureFdfdKnown, true, false, true, 1000) == VehicleWakeGate.Result.SEND_EARLY_NAME,
+                "已学纯FDFD+NAME车型轮换MAC后，近场完整名可直接提前唤醒");
     }
 
     /** 新建独立首包场景，避免失败冷却或上一个候选污染反例。 */

@@ -789,12 +789,14 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
         return result;
     }
 
+    private static volatile boolean piDiskCacheBlocked = false;
+
     /** 将官方PendingIntent token序列化到应用私有缓存，供进程重启后仍能复用。 */
     private static void persistPendingIntent(String key, PendingIntent pendingIntent) {
         Context context = controlContext != null ? controlContext : instance;
         if (context == null || pendingIntent == null) return;
-        // Android 14+ 禁止把其他应用的 PendingIntent 直接 marshall 到磁盘；保留内存 token。
-        if (Build.VERSION.SDK_INT >= 34) return;
+        // Android 14+ 及部分厂商系统禁止把跨应用 PendingIntent 直接 marshall 到磁盘；保留内存 token。
+        if (Build.VERSION.SDK_INT >= 34 || piDiskCacheBlocked) return;
         Parcel parcel = Parcel.obtain();
         try {
             pendingIntent.writeToParcel(parcel, 0);
@@ -803,7 +805,8 @@ public class KeyNotificationBridgeService extends NotificationListenerService {
                     .edit().putString(key, encoded).apply();
             DiagnosticLog.event("Notification", "PI_CACHE_WRITTEN", "key=" + key);
         } catch (Throwable error) {
-            DiagnosticLog.bridgeError("Notification", "PI_CACHE_WRITE_ERROR", error);
+            piDiskCacheBlocked = true;
+            DiagnosticLog.detail("Notification", "PI_CACHE_UNSUPPORTED", DiagnosticText.errorSummary(error));
         } finally {
             parcel.recycle();
         }

@@ -12,6 +12,7 @@ public final class LiveActivityTest {
         safetyBlocksTakePriority();
         tracePreservesShortStages();
         lockConfirmationTrace();
+        listenerDownPastGracePromptsUserToggle();
         System.out.println("LiveActivityTest passed");
     }
 
@@ -186,6 +187,25 @@ public final class LiveActivityTest {
                         && confirmed.title.contains("车辆已确认上锁")
                         && confirmed.tone == LiveActivity.Tone.SUCCESS,
                 "收到官方已上锁状态后应显示确认成功");
+    }
+
+    private static void listenerDownPastGracePromptsUserToggle() {
+        LiveActivity.Input input = new LiveActivity.Input();
+        input.listenerConnected = false;
+        input.listenerDownMs = NotificationRecoveryPolicy.USER_ACTION_AFTER_MS + 1000L;
+        LiveActivity.Result res = LiveActivity.resolve(input);
+        check(res.stage == LiveActivity.Stage.LISTENER_RECONNECTING
+                && res.tone == LiveActivity.Tone.ERROR
+                && res.title.contains("重开关通知使用权"),
+                "通知监听长期失联时应明确提示用户重开关通知使用权");
+
+        input.widgetFallbackEnabled = true;
+        input.widgetReady = true;
+        LiveActivity.Result withWidget = LiveActivity.resolve(input);
+        check(withWidget.stage == LiveActivity.Stage.LISTENER_RECONNECTING
+                && withWidget.tone == LiveActivity.Tone.WARNING
+                && withWidget.detail.contains("重开通知使用权"),
+                "启用小组件备用时也应提示重开通知使用权并标明小组件备用");
     }
 
     private static void check(boolean condition, String message) {

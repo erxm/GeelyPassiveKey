@@ -94,7 +94,7 @@ final class VehicleWakeGate<T extends VehicleBeacon> {
                 && nowMs >= absenceSinceMs && nowMs - absenceSinceMs >= LONG_ABSENCE_MS
                 && ad.rssi >= normalConnectMinRssi;
         float minimumRssi = strongIdentity && absenceGrant ? longAbsenceConnectMinRssi : normalConnectMinRssi;
-        if (targets.isConnectionCooling(ad.address, nowMs)) return result(Result.CANDIDATE_COOLDOWN);
+        if (targets.isConnectionCooling(ad.address, ad.rssi, nowMs)) return result(Result.CANDIDATE_COOLDOWN);
         boolean selected = targets.isSelected(ad);
         if (ad.rssi < minimumRssi || ad.rssi >= 0) return result(Result.WEAK_SIGNAL);
         earlyReason = targets.earlyConnectionReason(known, ad, advertisedName, nowMs);
@@ -107,7 +107,7 @@ final class VehicleWakeGate<T extends VehicleBeacon> {
             // 长时间无车后的第一个已验证MAC候选不需要再等普通选择；弱包只负责提前叫醒官方。
             earlyReason = "LONG_ABSENCE_STRONG_IDENTITY";
         }
-        boolean earlyName = "FULL_NAME_VENDOR_TAIL".equals(earlyReason);
+        boolean earlyName = "FULL_NAME_VENDOR_TAIL".equals(earlyReason) || "FULL_NAME_FDFD_NEAR".equals(earlyReason);
         boolean earlyHint = "STABLE_HINT_HIGH_RSSI".equals(earlyReason);
         boolean longAbsenceBridge = "LONG_ABSENCE_STRONG_IDENTITY".equals(earlyReason)
                 || "SELECTED_LEARNED_ADDRESS".equals(earlyReason);

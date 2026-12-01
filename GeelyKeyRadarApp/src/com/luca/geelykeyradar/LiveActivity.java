@@ -54,6 +54,7 @@ final class LiveActivity {
         boolean bluetoothOn = true;
         boolean notificationAccess = true;
         boolean listenerConnected = true;
+        long listenerDownMs;
         boolean chargingBlocked;
         boolean driving;
         boolean identityComplete = true;
@@ -129,11 +130,22 @@ final class LiveActivity {
                     "需要读取银河通知按钮才能发送解锁或上锁", Tone.ERROR);
         }
         if (!value.listenerConnected) {
+            boolean needsUserToggle = value.listenerDownMs >= NotificationRecoveryPolicy.USER_ACTION_AFTER_MS;
             if (value.widgetFallbackEnabled) {
+                if (needsUserToggle) {
+                    return result(Stage.LISTENER_RECONNECTING, "需重开", "通知桥接已掉线，小组件备用待命",
+                            value.widgetReady
+                                    ? "系统回收了通知监听；小组件 token 已捕获，点此前往重开通知使用权"
+                                    : "系统回收了通知监听；等待小组件 token，建议点此重开通知使用权", Tone.WARNING);
+                }
                 return result(Stage.LISTENER_RECONNECTING, "备用", "通知桥接正在重连，小组件备用待命",
                         value.widgetReady
                                 ? "小组件 token 已捕获；仍需新鲜锁态且目标相反才会单次发送"
                                 : "正在等待官方小组件 token；未就绪不会发送备用控制", Tone.WARNING);
+            }
+            if (needsUserToggle) {
+                return result(Stage.LISTENER_RECONNECTING, "需重开", "通知桥接已掉线，请重开关通知使用权",
+                        "系统回收了通知监听（ColorOS/HyperOS 常见）；点此打开权限页关闭再开启", Tone.ERROR);
             }
             return result(Stage.LISTENER_RECONNECTING, "重连", "通知桥接正在重新连接",
                     "系统正在恢复银河通知监听；持续失败请运行全检", Tone.WARNING);

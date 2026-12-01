@@ -319,6 +319,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         public boolean multiCarAutoMode;
         public String pinnedProfileId = "";
         public String learningProfileId = "";
+        public long listenerDownMs;
     }
 
     /** 一次车控尝试只返回一个已发送 token 源和结果。 */
@@ -577,6 +578,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         status.authObserver = gattAuthSuccessObserved ? "CMD5_OBSERVED"
                 : authObserverNotifyReady ? "NOTIFY_READY"
                 : authObservationActive ? "OBSERVING" : "IDLE";
+        status.listenerDownMs = KeyNotificationBridgeService.getListenerDownDurationMs();
         status.buttonDiag = KeyNotificationBridgeService.getLastButtonCaptureDiag();
         status.learningSource = identityStore.getLearningSource();
         status.learningMessage = learningMessage();
@@ -1857,6 +1859,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         OfficialBrandPolicy.Brand connectedBrand = OfficialBrandPolicy.brandForPackage(livePkg);
         if (changed) {
             identity = verified;
+            if (activeProfile == null && garage != null) {
+                activeProfile = garage.findDuplicateProfile(identity, connectedBrand);
+            }
             if (activeProfile == null) {
                 OfficialBrandPolicy.Brand newBrand = connectedBrand != OfficialBrandPolicy.Brand.AUTO
                         ? connectedBrand : garage.brandMode;
@@ -1869,6 +1874,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 activeProfile = activeProfile.withBrand(nextBrand).withIdentity(identity, source);
             }
             garage = identityStore.upsertProfile(activeProfile, false, false);
+            VehicleProfile synced = garage.findById(activeProfile.id);
+            if (synced == null) synced = garage.findDuplicateProfile(identity, connectedBrand);
+            if (synced != null) activeProfile = synced;
             DiagnosticLog.event("Learning", "CONNECTED_IDENTITY", "reason=" + source
                     + " profile_id=" + activeProfile.id + " brand=" + activeProfile.brand
                     + " old_addr_id=" + DiagnosticLog.fingerprint(previous == null ? "" : previous.address)

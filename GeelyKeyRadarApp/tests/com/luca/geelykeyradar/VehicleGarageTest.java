@@ -10,6 +10,7 @@ public final class VehicleGarageTest {
         multiCarMatcherRoutesToCorrectBrandProfile();
         pinnedCarExcludesOtherCars();
         explicitLearningProfileUsesLearningScan();
+        duplicateUnaliasedProfilesMergeAndPreserveAliasAndPin();
         System.out.println("VehicleGarageTest passed");
     }
 
@@ -81,6 +82,39 @@ public final class VehicleGarageTest {
                 Arrays.asList(galaxyCar(), unlearned), "", "car-new", OfficialBrandPolicy.Brand.AUTO);
         check(garage.isExplicitLearning(), "显式学习无线索新车时应识别为学习模式");
         check("LEARNING".equals(garage.buildScanPlan().mode), "学习无线索新车时应使用 LEARNING 扫描计划");
+    }
+
+    private static void duplicateUnaliasedProfilesMergeAndPreserveAliasAndPin() {
+        VehicleIdentity oldId = VehicleIdentity.from(
+                beacon("AA:00:00:00:00:01", "GeelyVehicle245", "45"));
+        VehicleIdentity newId = new VehicleIdentity("BB:00:00:00:00:09", "GeelyVehicle245",
+                "45", "245", "060200143435", VehicleBeacon.COMPANY_ID_GEELY,
+                oldId.learnedAtMs + 5000L);
+        VehicleProfile aliasedOld = new VehicleProfile("car-1", "主力银河E5",
+                OfficialBrandPolicy.Brand.GALAXY, "银河E5", oldId,
+                VehicleLearningState.CONNECTED, true);
+        VehicleProfile autoDup = new VehicleProfile("car-auto-2", "",
+                OfficialBrandPolicy.Brand.GALAXY, "", newId,
+                VehicleLearningState.CONNECTED, true);
+        VehicleProfile starwishA = new VehicleProfile("car-sw1", "星愿一号",
+                OfficialBrandPolicy.Brand.GALAXY, "星愿",
+                VehicleIdentity.from(VehicleBeacon.parse("CC:00:00:00:00:11", "GeelyAuto", -70, 1000, null, null, null, true)),
+                VehicleLearningState.CONNECTED, true);
+        VehicleProfile starwishB = new VehicleProfile("car-sw2", "星愿二号",
+                OfficialBrandPolicy.Brand.GALAXY, "星愿",
+                VehicleIdentity.from(VehicleBeacon.parse("CC:00:00:00:00:22", "GeelyAuto", -70, 1000, null, null, null, true)),
+                VehicleLearningState.CONNECTED, true);
+
+        VehicleGarage garage = new VehicleGarage(
+                Arrays.asList(aliasedOld, autoDup, starwishA, starwishB),
+                "car-auto-2", "", OfficialBrandPolicy.Brand.AUTO);
+        VehicleGarage deduped = garage.deduplicateMergedProfiles();
+        check(deduped.profiles.size() == 3, "同车未命名重复档案必须合并为1个，同时保留两台不同星愿");
+        VehicleProfile mergedE5 = deduped.findById("car-1");
+        check(mergedE5 != null && "主力银河E5".equals(mergedE5.alias)
+                && "BB:00:00:00:00:09".equals(mergedE5.identity.address),
+                "合并后应保留用户别名并采用最新已学地址");
+        check("car-1".equals(deduped.pinnedProfileId), "锁定状态应随合并迁移到保留档案");
     }
 
     private static VehicleBeacon beacon(String address, String name, String tail) {

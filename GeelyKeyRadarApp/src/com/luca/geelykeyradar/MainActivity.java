@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private TextView topStatusChip;
     private LinearLayout liveActivityCard;
+    private LiveActivity.Stage lastLiveStage = LiveActivity.Stage.STARTING;
     private TextView liveActivityBadgeView;
     private TextView liveActivityTitleView;
     private TextView liveActivityDetailView;
@@ -443,7 +444,14 @@ public class MainActivity extends Activity {
         liveActivityCard.setMinimumHeight(dp(62));
         liveActivityCard.setClickable(true);
         liveActivityCard.setFocusable(true);
-        liveActivityCard.setOnClickListener(v -> setTab(TAB_OVERVIEW));
+        liveActivityCard.setOnClickListener(v -> {
+            if (lastLiveStage == LiveActivity.Stage.NOTIFICATION_ACCESS
+                    || lastLiveStage == LiveActivity.Stage.LISTENER_RECONNECTING) {
+                startActivity(new Intent(MainActivity.this, PermissionGuideActivity.class));
+            } else {
+                setTab(TAB_OVERVIEW);
+            }
+        });
         liveActivityCard.setContentDescription("现在正在等待车辆蓝牙信号");
         liveActivityCard.setBackground(rippleBackground(COLOR_SURFACE_VARIANT, COLOR_OUTLINE, 16,
                 Color.argb(28, 255, 255, 255)));
@@ -1270,6 +1278,8 @@ public class MainActivity extends Activity {
         input.bluetoothOn = status != null && status.bluetoothOn;
         input.notificationAccess = notificationAccess;
         input.listenerConnected = listenerConnected;
+        input.listenerDownMs = status != null ? status.listenerDownMs
+                : KeyNotificationBridgeService.getListenerDownDurationMs();
         if (status == null) {
             currentLiveTrace = java.util.Collections.emptyList();
             renderLiveActivity(LiveActivity.resolve(input));
@@ -1315,6 +1325,7 @@ public class MainActivity extends Activity {
     /** 用同一套颜色语义渲染进度、成功、保护和错误，保持顶部状态稳定可读。 */
     private void renderLiveActivity(LiveActivity.Result activity) {
         if (liveActivityCard == null || activity == null) return;
+        lastLiveStage = activity.stage;
         int accent;
         int container;
         int badgeText;
@@ -1616,11 +1627,15 @@ public class MainActivity extends Activity {
         StringBuilder sig = new StringBuilder();
         sig.append(garage.brandMode).append('|').append(garage.pinnedProfileId)
                 .append('|').append(garage.learningProfileId).append('|')
-                .append(status != null ? status.activeProfileId : "");
+                .append(status != null ? status.activeProfileId : "").append('|')
+                .append(status != null && status.geelyConnected);
         for (VehicleProfile p : garage.profiles) {
             sig.append(';').append(p.id).append(':').append(p.displayTitle())
+                    .append(':').append(p.alias).append(':').append(p.modelHint)
                     .append(':').append(p.brand).append(':').append(p.enabled)
                     .append(':').append(p.hasLearnedAddress())
+                    .append(':').append(p.identity != null ? p.identity.address : "")
+                    .append(':').append(p.identity != null ? p.identity.name : "")
                     .append(':').append(p.identity != null ? p.identity.vinTail3 : "");
         }
         String nextSig = sig.toString();
@@ -1653,14 +1668,17 @@ public class MainActivity extends Activity {
         boolean isSessionActive = status != null && profile.id.equals(status.activeProfileId);
 
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setClickable(true);
         row.setFocusable(true);
         int border = isPinned || isSessionActive ? COLOR_PRIMARY : COLOR_OUTLINE;
         row.setBackground(rippleBackground(COLOR_SURFACE_VARIANT, border, 14,
                 Color.argb(28, 255, 255, 255)));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
@@ -1673,18 +1691,28 @@ public class MainActivity extends Activity {
                 : !profile.enabled ? "已停用"
                 : profile.hasLearnedAddress() ? "已绑定 · 自动无感"
                 : (profile.hasMatchableClue() ? "已填尾号 · 待连接" : "待连接学习");
-        String detailStr = OfficialBrandPolicy.shortLabel(profile.brand) + " · " + stateTag;
-        if (profile.identity != null && !profile.identity.vinTail3.isEmpty()) {
-            detailStr += " · 尾号" + profile.identity.vinTail3;
-        } else if (profile.identity != null && !profile.identity.vinTail2.isEmpty()) {
-            detailStr += " · 尾号" + profile.identity.vinTail2;
+        StringBuilder detail = new StringBuilder();
+        detail.append(OfficialBrandPolicy.shortLabel(profile.brand)).append(" · ").append(stateTag);
+        if (profile.identity != null) {
+            if (!profile.identity.name.isEmpty() && !profile.identity.name.equals(titleStr)) {
+                detail.append(" · ").append(profile.identity.name);
+            } else if (!profile.identity.vinTail3.isEmpty()) {
+                detail.append(" · 尾号").append(profile.identity.vinTail3);
+            } else if (!profile.identity.vinTail2.isEmpty()) {
+                detail.append(" · 尾号").append(profile.identity.vinTail2);
+            }
+            if (profile.hasLearnedAddress() && profile.identity.address.length() >= 5) {
+                detail.append(" (…")
+                        .append(profile.identity.address.substring(profile.identity.address.length() - 5))
+                        .append(")");
+            }
         }
-        TextView sub = text(detailStr, 11, COLOR_MUTED, Typeface.NORMAL);
+        TextView sub = text(detail.toString(), 11, COLOR_MUTED, Typeface.NORMAL);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         subLp.topMargin = dp(2);
         left.addView(sub, subLp);
-        row.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         String badgeText = isSessionActive && status != null && status.geelyConnected ? "已连接"
                 : (isPinned ? "锁定" : (profile.enabled ? "启用" : "停用"));
@@ -1693,7 +1721,48 @@ public class MainActivity extends Activity {
         TextView badge = text(badgeText, 11, badgeFg, Typeface.BOLD);
         badge.setPadding(dp(8), dp(4), dp(8), dp(4));
         badge.setBackground(roundedBackground(badgeBg, 999));
-        row.addView(badge);
+        top.addView(badge);
+        row.addView(top, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout ops = new LinearLayout(this);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        ops.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams opsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        opsLp.topMargin = dp(8);
+
+        TextView moreBtn = text("切换 / 锁定", 11, COLOR_MUTED, Typeface.BOLD);
+        moreBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        moreBtn.setBackground(roundedBackground(COLOR_SURFACE_HIGH, 999));
+        moreBtn.setClickable(true);
+        moreBtn.setFocusable(true);
+        moreBtn.setOnClickListener(v -> showVehicleProfileActions(profile, garage));
+
+        TextView aliasBtn = text("设别名", 11, COLOR_ON_PRIMARY_CONTAINER, Typeface.BOLD);
+        aliasBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        aliasBtn.setBackground(roundedBackground(COLOR_PRIMARY_CONTAINER, 999));
+        aliasBtn.setClickable(true);
+        aliasBtn.setFocusable(true);
+        aliasBtn.setOnClickListener(v -> promptAddOrEditVehicle(profile));
+
+        TextView deleteBtn = text("删除", 11, COLOR_RED, Typeface.BOLD);
+        deleteBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        deleteBtn.setBackground(roundedBackground(COLOR_RED_CONTAINER, 999));
+        deleteBtn.setClickable(true);
+        deleteBtn.setFocusable(true);
+        deleteBtn.setOnClickListener(v -> confirmDeleteVehicleProfile(profile));
+
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        b1Lp.rightMargin = dp(6);
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        b2Lp.rightMargin = dp(6);
+        ops.addView(moreBtn, b1Lp);
+        ops.addView(aliasBtn, b2Lp);
+        ops.addView(deleteBtn);
+        row.addView(ops, opsLp);
 
         row.setOnClickListener(v -> showVehicleProfileActions(profile, garage));
 
@@ -1702,6 +1771,23 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(8);
         row.setLayoutParams(lp);
         return row;
+    }
+
+    private void confirmDeleteVehicleProfile(VehicleProfile profile) {
+        if (profile == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("删除绑定车辆")
+                .setMessage("确认从车库删除「" + profile.displayTitle() + "」？删除后将不再自动匹配该车辆。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认删除", (dialog, which) -> {
+                    VehicleIdentityStore store = new VehicleIdentityStore(this);
+                    store.removeProfile(profile.id);
+                    if (service != null) service.reloadGarageConfiguration(true);
+                    lastGarageRenderSignature = "";
+                    Toast.makeText(this, "已删除车辆：" + profile.displayTitle(), Toast.LENGTH_SHORT).show();
+                    refreshUi();
+                })
+                .show();
     }
 
     private void showVehicleProfileActions(VehicleProfile profile, VehicleGarage garage) {
@@ -1747,13 +1833,7 @@ public class MainActivity extends Activity {
             refreshUi();
         });
         labels.add("从车库删除此车");
-        actions.add(() -> {
-            VehicleIdentityStore store = new VehicleIdentityStore(this);
-            store.removeProfile(profile.id);
-            if (service != null) service.reloadGarageConfiguration(true);
-            lastGarageRenderSignature = "";
-            refreshUi();
-        });
+        actions.add(() -> confirmDeleteVehicleProfile(profile));
 
         new AlertDialog.Builder(this)
                 .setTitle(profile.displayTitle() + " · " + OfficialBrandPolicy.shortLabel(profile.brand))
@@ -1843,7 +1923,7 @@ public class MainActivity extends Activity {
         scLp.topMargin = dp(8);
         content.addView(chipScroll, scLp);
 
-        content.addView(text("3. 自定义车辆名称", 13, COLOR_TEXT, Typeface.BOLD), supportLp());
+        content.addView(text("3. 自定义车辆别名（方便区分多车）", 13, COLOR_TEXT, Typeface.BOLD), supportLp());
         LinearLayout.LayoutParams aliasLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         aliasLp.topMargin = dp(4);

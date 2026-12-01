@@ -95,7 +95,12 @@ final class VehicleIdentityStore {
                 }
             } catch (Throwable ignored) {
             }
-            return new VehicleGarage(profiles, pinnedId, learningId, brandMode);
+            VehicleGarage loaded = new VehicleGarage(profiles, pinnedId, learningId, brandMode);
+            VehicleGarage cleaned = loaded.deduplicateMergedProfiles();
+            if (cleaned != loaded) {
+                saveGarage(cleaned);
+            }
+            return cleaned;
         }
         VehicleIdentity legacy = load();
         if (legacy != null) {
@@ -187,7 +192,8 @@ final class VehicleIdentityStore {
         String pinned = pinAsActive ? profile.id : current.pinnedProfileId;
         String learning = startLearning ? profile.id
                 : (current.learningProfileId.equals(profile.id) && profile.hasLearnedAddress() ? "" : current.learningProfileId);
-        VehicleGarage updated = new VehicleGarage(next, pinned, learning, current.brandMode);
+        VehicleGarage updated = new VehicleGarage(next, pinned, learning, current.brandMode)
+                .deduplicateMergedProfiles();
         saveGarage(updated);
         return updated;
     }

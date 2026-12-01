@@ -33,6 +33,9 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
         long firstNamedAtMs;
         int namedSightings;
         long failedUntilMs;
+        long failedAtMs;
+        int failedMaxRssi = -127;
+        int maxRssiDuringAttempt = -127;
         long connectionStartedAtMs = -1L;
         boolean firstObservationLogged;
         String namedResetReason = "NO_NAME";
@@ -47,6 +50,9 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
         void update(T ad) {
             latest = ad;
             sightings++;
+            if (ad.rssi > -127 && ad.rssi < 0 && ad.rssi > maxRssiDuringAttempt) {
+                maxRssiDuringAttempt = ad.rssi;
+            }
             if (VehicleBeacon.isGeelyVehicleName(ad.name)) {
                 if (namedEvidence == null || !namedEvidence.name.equalsIgnoreCase(ad.name)
                         || ad.seenAtMs - namedEvidence.seenAtMs > TARGET_FRESH_MS) {
@@ -128,7 +134,9 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
 
         Entry<T> best = null;
         for (Entry<T> entry : entries.values()) {
-            if (!fresh(entry.latest, nowMs) || entry.failedUntilMs > nowMs || !eligible(known, entry, nowMs)) continue;
+            if (!fresh(entry.latest, nowMs)
+                    || isConnectionCooling(entry.latest.address, entry.latest.rssi, nowMs)
+                    || !eligible(known, entry, nowMs)) continue;
             if (best == null || entry.latest.rssi > best.latest.rssi
                     || (entry.latest.rssi == best.latest.rssi && entry.latest.seenAtMs > best.latest.seenAtMs)) best = entry;
         }
@@ -191,6 +199,10 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
                 && ad.mfgSignature.startsWith("15FF") ? ad.mfgSignature.substring(4) : ad.mfgSignature;
         byte[] observedPrefix = VehicleBeacon.hexToBytes(rawPrefix);
         String tail = known.effectiveTail2();
+        if (known.manufacturerId == -1 && !known.hasUsableSignature()
+                && ad.manufacturerId == -1 && ad.rssi >= -82) {
+            return "FULL_NAME_FDFD_NEAR";
+        }
         if (savedPrefix.length < 6 || observedPrefix.length < 6
                 || known.manufacturerId != ad.manufacturerId
                 || savedPrefix[0] != 6 || observedPrefix[0] != 6
@@ -221,6 +233,7 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
         if (entry == null) return nowMs;
         if (entry.connectionStartedAtMs < 0L) {
             entry.connectionStartedAtMs = address.equalsIgnoreCase(selectedAddress) ? selectedAtMs : nowMs;
+            entry.maxRssiDuringAttempt = entry.latest != null ? entry.latest.rssi : -127;
         }
         if (address.equalsIgnoreCase(selectedAddress)) selectedAtMs = entry.connectionStartedAtMs;
         return entry.connectionStartedAtMs;
@@ -230,7 +243,12 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
     void failConnectionAttempt(String address, long nowMs) {
         Entry<T> entry = entries.get(address);
         if (entry != null) {
-            if (entry.failedUntilMs <= nowMs) entry.failedUntilMs = nowMs + FAILED_COOLDOWN_MS;
+            if (entry.failedUntilMs <= nowMs) {
+                entry.failedUntilMs = nowMs + FAILED_COOLDOWN_MS;
+                entry.failedAtMs = nowMs;
+                entry.failedMaxRssi = entry.maxRssiDuringAttempt;
+            }
+            entry.maxRssiDuringAttempt = -127;
             entry.connectionStartedAtMs = -1L;
         }
         if (address.equalsIgnoreCase(selectedAddress)) {
@@ -245,6 +263,7 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
         Entry<T> entry = entries.get(address);
         if (entry == null) return;
         entry.connectionStartedAtMs = -1L;
+        entry.maxRssiDuringAttempt = -127;
         if (address.equalsIgnoreCase(selectedAddress)) selectedAtMs = nowMs;
     }
 
@@ -252,6 +271,22 @@ final class VehicleTargetSelector<T extends VehicleBeacon> {
     boolean isConnectionCooling(String address, long nowMs) {
         Entry<T> entry = entries.get(address);
         return entry != null && entry.failedUntilMs > nowMs;
+    }
+
+    /** 远场弱信号失败或走近车门强信号时，缩短 30s 冷却避免用户在车旁罚站等待。 */
+    boolean isConnectionCooling(String address, int currentRssi, long nowMs) {
+        Entry<T> entry = entries.get(address);
+        if (entry == null || entry.failedUntilMs <= nowMs) return false;
+        if (entry.failedAtMs > 0L) {
+            long elapsed = nowMs - entry.failedAtMs;
+            boolean weakToNear = entry.failedMaxRssi <= -84 && currentRssi >= -80 && elapsed >= 5000L;
+            boolean closeDoorNear = currentRssi >= -72 && elapsed >= 6000L;
+            if (weakToNear || closeDoorNear) {
+                entry.failedUntilMs = 0L;
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 每个有界物理候选只记录一次首次出现，名称补全不会逐包重复事件。 */

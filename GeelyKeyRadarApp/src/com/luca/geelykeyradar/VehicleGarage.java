@@ -124,6 +124,93 @@ final class VehicleGarage {
         return best;
     }
 
+    static boolean isBrandCompatible(OfficialBrandPolicy.Brand a, OfficialBrandPolicy.Brand b) {
+        return a == null || b == null
+                || a == OfficialBrandPolicy.Brand.AUTO
+                || b == OfficialBrandPolicy.Brand.AUTO
+                || a == b;
+    }
+
+    static boolean sameVehicleIdentity(VehicleProfile a, VehicleProfile b) {
+        if (a == null || b == null || a.identity == null || b.identity == null) return false;
+        if (!isBrandCompatible(a.brand, b.brand)) return false;
+        if (a.identity.conflicts(b.identity.name, b.identity.vinTail2, b.identity.vinTail3)) return false;
+        if (a.hasLearnedAddress() && b.hasLearnedAddress()
+                && a.identity.address.equalsIgnoreCase(b.identity.address)) {
+            return true;
+        }
+        if (VehicleBeacon.isGeelyVehicleName(a.identity.name)
+                && a.identity.name.equalsIgnoreCase(b.identity.name)) {
+            return true;
+        }
+        return !a.identity.vinTail3.isEmpty()
+                && a.identity.vinTail3.equalsIgnoreCase(b.identity.vinTail3);
+    }
+
+    /** 查找同一辆车（同已学 MAC 或同 GeelyVehicleXXX / 三位尾号），防止轮换连接后重复建档。 */
+    VehicleProfile findDuplicateProfile(VehicleIdentity candidate, OfficialBrandPolicy.Brand brand) {
+        if (candidate == null) return null;
+        VehicleProfile probe = new VehicleProfile("", "", brand, "", candidate, "", true);
+        VehicleProfile fallback = null;
+        for (VehicleProfile existing : profiles) {
+            if (!sameVehicleIdentity(existing, probe)) continue;
+            if (!existing.alias.isEmpty() || existing.id.equals(pinnedProfileId)) return existing;
+            if (fallback == null) fallback = existing;
+        }
+        return fallback;
+    }
+
+    /** 合并同一辆车产生的未命名重复档案，保留用户别名、锁定状态与最新已学地址。 */
+    VehicleGarage deduplicateMergedProfiles() {
+        if (profiles.size() <= 1) return this;
+        List<VehicleProfile> kept = new ArrayList<>();
+        String nextPinned = pinnedProfileId;
+        String nextLearning = learningProfileId;
+        boolean changed = false;
+        for (VehicleProfile current : profiles) {
+            int matchIndex = -1;
+            for (int i = 0; i < kept.size(); i++) {
+                VehicleProfile existing = kept.get(i);
+                boolean aliasCompatible = existing.alias.isEmpty()
+                        || current.alias.isEmpty()
+                        || existing.alias.equalsIgnoreCase(current.alias);
+                if (aliasCompatible && sameVehicleIdentity(existing, current)) {
+                    matchIndex = i;
+                    break;
+                }
+            }
+            if (matchIndex < 0) {
+                kept.add(current);
+                continue;
+            }
+            changed = true;
+            VehicleProfile existing = kept.get(matchIndex);
+            boolean preferCurrentId = (!current.alias.isEmpty() && existing.alias.isEmpty())
+                    || (current.alias.isEmpty() == existing.alias.isEmpty()
+                    && current.id.equals(nextPinned) && !existing.id.equals(nextPinned));
+            VehicleProfile primary = preferCurrentId ? current : existing;
+            VehicleProfile secondary = preferCurrentId ? existing : current;
+            String mergedAlias = !primary.alias.isEmpty() ? primary.alias : secondary.alias;
+            String mergedModel = !primary.modelHint.isEmpty() ? primary.modelHint : secondary.modelHint;
+            OfficialBrandPolicy.Brand mergedBrand = primary.brand != OfficialBrandPolicy.Brand.AUTO
+                    ? primary.brand : secondary.brand;
+            VehicleIdentity mergedId = primary.identity;
+            String mergedSource = primary.learningSource;
+            if (secondary.hasLearnedAddress() && (!primary.hasLearnedAddress()
+                    || (secondary.identity.learnedAtMs > primary.identity.learnedAtMs))) {
+                mergedId = secondary.identity;
+                mergedSource = secondary.learningSource;
+            }
+            boolean mergedEnabled = primary.enabled || secondary.enabled;
+            VehicleProfile merged = new VehicleProfile(primary.id, mergedAlias, mergedBrand,
+                    mergedModel, mergedId, mergedSource, mergedEnabled);
+            kept.set(matchIndex, merged);
+            if (secondary.id.equals(nextPinned)) nextPinned = primary.id;
+            if (secondary.id.equals(nextLearning)) nextLearning = primary.id;
+        }
+        return changed ? new VehicleGarage(kept, nextPinned, nextLearning, brandMode) : this;
+    }
+
     private static int rank(VehicleIdentity.Match match) {
         if (match == VehicleIdentity.Match.ADDRESS) return 3;
         if (match == VehicleIdentity.Match.NAME) return 2;
