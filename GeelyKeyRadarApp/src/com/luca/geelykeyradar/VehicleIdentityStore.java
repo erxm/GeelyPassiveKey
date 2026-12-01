@@ -40,6 +40,8 @@ final class VehicleIdentityStore {
     private static final String KEY_CONNECT_DBM = "connect_dbm";
     private static final String KEY_WIDGET_FALLBACK_ENABLED = "widget_fallback_enabled";
     private static final String KEY_POWER_SAVE_ENABLED = "power_save_mode_enabled";
+    private static final String KEY_ONBOARDING_COMPLETED = "first_connect_onboarding_completed";
+    private static final String KEY_ONBOARDING_DISMISSED = "first_connect_onboarding_dismissed";
 
     static final float DEFAULT_UNLOCK_DBM = PassiveKeyDefaults.UNLOCK_DBM;
     static final float DEFAULT_LOCK_DBM = PassiveKeyDefaults.LOCK_DBM;
@@ -399,6 +401,22 @@ final class VehicleIdentityStore {
     boolean hasCustomThresholds() {
         return prefs.contains(KEY_UNLOCK_DBM) || prefs.contains(KEY_LOCK_DBM)
                 || prefs.contains(KEY_LOCK_DWELL_MS) || prefs.contains(KEY_CONNECT_DBM);
+    }
+
+    boolean isOnboardingCompleted() {
+        return prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false);
+    }
+
+    void setOnboardingCompleted(boolean completed) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, completed).apply();
+    }
+
+    boolean isOnboardingDismissed() {
+        return prefs.getBoolean(KEY_ONBOARDING_DISMISSED, false);
+    }
+
+    void setOnboardingDismissed(boolean dismissed) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DISMISSED, dismissed).apply();
     }
 
     /** 智能省电模式默认关闭；开启后不影响四项触发阈值与靠近解锁响应。 */

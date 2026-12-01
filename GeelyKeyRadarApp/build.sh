@@ -128,6 +128,7 @@ javac -source 11 -target 11 -d "$TEST_DIR" \
     "$APP_DIR/src/com/luca/geelykeyradar/VehicleParamCodec.java" \
     "$APP_DIR/src/com/luca/geelykeyradar/OfficialBrandPolicy.java" \
     "$APP_DIR/src/com/luca/geelykeyradar/PowerSavePolicy.java" \
+    "$APP_DIR/src/com/luca/geelykeyradar/FirstConnectFlow.java" \
     "$APP_DIR/src/com/luca/geelykeyradar/NotificationTextParser.java" \
     "$APP_DIR/src/com/luca/geelykeyradar/VehicleIdentity.java" \
     "$APP_DIR/src/com/luca/geelykeyradar/VehicleProfile.java" \
@@ -151,7 +152,7 @@ javac -source 11 -target 11 -d "$TEST_DIR" \
     "$APP_DIR/src/com/luca/geelykeyradar/UpdatePolicy.java" \
     "$APP_DIR/src/com/luca/geelykeyradar/LogUploadPolicy.java" \
     "$APP_DIR/tests/com/luca/geelykeyradar/"*Test.java
-for TEST_CLASS in PassiveKeyLogicTest RssiPipelineTest RssiChartSeriesTest GattAuthFrameParserTest PendingControlTest NotificationEpochTest RotatingFileLogTest DiagnosticsTest CompatibilityAdDecoderTest VehicleLearningStateTest OfficialBrandPolicyTest NotificationTextParserTest PowerSavePolicyTest VehicleIdentityTest VehicleGarageTest VehicleTargetSelectorTest VehicleWakeGateTest ConnectedPeerSelectorTest VehicleScanPolicyTest ScanHealthPolicyTest ScanFailurePolicyTest InteractiveWakePolicyTest NotificationRecoveryPolicyTest UnlockRecoveryPolicyTest NotificationTransportPolicyTest OfficialReadyGateTest WidgetTokenPolicyTest WidgetRemoteViewsSpecTest LockDeliveryPolicyTest ThresholdSettingsFormTest VehicleParamCodecTest PermissionAuditTest UpdatePolicyTest LiveActivityTest LogUploadPolicyTest; do
+for TEST_CLASS in PassiveKeyLogicTest RssiPipelineTest RssiChartSeriesTest GattAuthFrameParserTest PendingControlTest NotificationEpochTest RotatingFileLogTest DiagnosticsTest CompatibilityAdDecoderTest VehicleLearningStateTest OfficialBrandPolicyTest NotificationTextParserTest PowerSavePolicyTest FirstConnectFlowTest VehicleIdentityTest VehicleGarageTest VehicleTargetSelectorTest VehicleWakeGateTest ConnectedPeerSelectorTest VehicleScanPolicyTest ScanHealthPolicyTest ScanFailurePolicyTest InteractiveWakePolicyTest NotificationRecoveryPolicyTest UnlockRecoveryPolicyTest NotificationTransportPolicyTest OfficialReadyGateTest WidgetTokenPolicyTest WidgetRemoteViewsSpecTest LockDeliveryPolicyTest ThresholdSettingsFormTest VehicleParamCodecTest PermissionAuditTest UpdatePolicyTest LiveActivityTest LogUploadPolicyTest; do
     java -ea -cp "$TEST_DIR" "com.luca.geelykeyradar.$TEST_CLASS"
 done
 

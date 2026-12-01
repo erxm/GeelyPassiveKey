@@ -138,6 +138,10 @@ public class MainActivity extends Activity {
     private TextView overviewHealthTitleView;
     private TextView overviewHealthDetailView;
     private LinearLayout overviewHealthCard;
+    private LinearLayout overviewOnboardingCard;
+    private TextView overviewOnboardingTitleView;
+    private TextView overviewOnboardingDetailView;
+    private boolean checkedAutoOnboarding = false;
     private RssiChartView rssiChartView;
     private TextView rssiChartSummaryView;
     private TextView vehicleParamView;
@@ -234,6 +238,7 @@ public class MainActivity extends Activity {
             setTab(savedInstanceState.getInt("active_tab", TAB_OVERVIEW));
         }
         handler.postDelayed(() -> handleUpdateIntent(getIntent()), 350L);
+        handler.postDelayed(this::maybeAutoLaunchFirstConnectGuide, 250L);
     }
 
     /** Android 15/16 默认 edge-to-edge；统一由窗口 insets 给顶栏和底栏留安全区。 */
@@ -496,6 +501,24 @@ public class MainActivity extends Activity {
     }
 
     private void buildOverviewContent() {
+        overviewOnboardingCard = clickableCard();
+        overviewOnboardingCard.setVisibility(View.GONE);
+        LinearLayout onboardingHeader = new LinearLayout(this);
+        onboardingHeader.setGravity(Gravity.CENTER_VERTICAL);
+        overviewOnboardingTitleView = text("继续完成首次连接引导", 15, COLOR_PRIMARY, Typeface.BOLD);
+        onboardingHeader.addView(overviewOnboardingTitleView, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        onboardingHeader.addView(text("›", 24, COLOR_PRIMARY, Typeface.NORMAL));
+        overviewOnboardingCard.addView(onboardingHeader);
+        overviewOnboardingDetailView = text("按向导完成选车、权限检查与首次连车学习", 12, COLOR_MUTED, Typeface.NORMAL);
+        LinearLayout.LayoutParams obDetailLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        obDetailLp.topMargin = dp(6);
+        overviewOnboardingCard.addView(overviewOnboardingDetailView, obDetailLp);
+        overviewOnboardingCard.setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, FirstConnectGuideActivity.class)));
+        overviewPage.addView(overviewOnboardingCard, cardLp());
+
         addSection(overviewPage, "实时状态");
         LinearLayout hero = heroCard();
         LinearLayout heroTopRow = new LinearLayout(this);
@@ -778,6 +801,10 @@ public class MainActivity extends Activity {
         Button maintManageGarageBtn = tonalButton("添加车型或切换官方端");
         maintManageGarageBtn.setOnClickListener(v -> promptAddOrEditVehicle(null));
         officialCard.addView(maintManageGarageBtn, buttonLp());
+        Button firstConnectGuideBtn = outlinedButton("打开首次连接引导");
+        firstConnectGuideBtn.setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, FirstConnectGuideActivity.class)));
+        officialCard.addView(firstConnectGuideBtn, buttonLp());
         maintenancePage.addView(officialCard, cardLp());
 
         addSection(maintenancePage, "授权与系统");
@@ -1493,6 +1520,7 @@ public class MainActivity extends Activity {
             overviewHealthTitleView.setText(audit.headline());
             overviewHealthDetailView.setText(audit.summaryLine() + " · 点击逐项处理");
         }
+        refreshOnboardingBanner(status, audit);
 
         String chip;
         int chipText;
@@ -1589,6 +1617,69 @@ public class MainActivity extends Activity {
                 .setNegativeButton("稍后", null)
                 .setPositiveButton("开始安装", (dialog, which) -> openUpdateInstaller())
                 .show();
+    }
+
+    private void maybeAutoLaunchFirstConnectGuide() {
+        if (checkedAutoOnboarding || isFinishing()) return;
+        checkedAutoOnboarding = true;
+        Intent intent = getIntent();
+        if (intent != null && intent.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATE, false)) return;
+        VehicleIdentityStore store = new VehicleIdentityStore(this);
+        VehicleGarage garage = store.loadGarage();
+        boolean anyLearned = false;
+        for (VehicleProfile profile : garage.profiles) {
+            if (profile.hasLearnedAddress()) {
+                anyLearned = true;
+                break;
+            }
+        }
+        if (FirstConnectFlow.shouldAutoLaunch(
+                store.isOnboardingCompleted(), store.isOnboardingDismissed(), anyLearned)) {
+            startActivity(new Intent(this, FirstConnectGuideActivity.class));
+        }
+    }
+
+    private void refreshOnboardingBanner(PassiveKeyService.Status status, PermissionAudit.Result audit) {
+        if (overviewOnboardingCard == null) return;
+        VehicleIdentityStore store = new VehicleIdentityStore(this);
+        VehicleGarage garage = store.loadGarage();
+        boolean anyLearned = false;
+        for (VehicleProfile profile : garage.profiles) {
+            if (profile.hasLearnedAddress()) {
+                anyLearned = true;
+                break;
+            }
+        }
+        FirstConnectFlow.Input input = new FirstConnectFlow.Input();
+        input.hasGarageProfile = !garage.profiles.isEmpty();
+        input.hasLearnedAddress = status != null && status.identityLearned;
+        input.anyGarageLearnedAddress = anyLearned;
+        input.permissionsReady = audit != null && audit.essentialReady();
+        input.officialAppInstalled = OfficialTarget.isAnyInstalled(this);
+        input.signalFresh = status != null && status.rssi > -127 && status.rssi < 0
+                && status.lastSampleAgeMs >= 0L && status.lastSampleAgeMs <= 4000L;
+        input.officialConnected = status != null && status.geelyConnected;
+        input.systemCarConnectedNoNotification = status != null && status.systemCarConnectedNoNotification;
+        input.onboardingCompleted = store.isOnboardingCompleted();
+        input.onboardingDismissed = store.isOnboardingDismissed();
+
+        FirstConnectFlow.State state = FirstConnectFlow.evaluate(input);
+        if (!state.shouldShowResumeBanner) {
+            overviewOnboardingCard.setVisibility(View.GONE);
+            return;
+        }
+        overviewOnboardingCard.setVisibility(View.VISIBLE);
+        overviewOnboardingTitleView.setText("首次连接引导 · 第 " + state.step.number + "/4 步："
+                + state.step.title);
+        String detail;
+        if (state.step == FirstConnectFlow.Step.SELECT_VEHICLE) {
+            detail = "点击先选定车辆品牌与型号";
+        } else if (state.step == FirstConnectFlow.Step.PERMISSIONS) {
+            detail = "还差必要系统权限或蓝牙开关，点击继续配置";
+        } else {
+            detail = "走近爱车并用官方 App 连一次即可自动完成绑定，点击查看进度";
+        }
+        overviewOnboardingDetailView.setText(detail);
     }
 
     private TextView brandPillButton(String label, Runnable onClick) {

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.luca.geelykeyradar"
-    android:versionCode="620"
-    android:versionName="4.6.20-min">
+    android:versionCode="621"
+    android:versionName="4.6.21-min">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -82,6 +82,13 @@
             android:name=".PermissionGuideActivity"
             android:exported="false"
             android:label="授权与运行全检"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
+            android:name=".FirstConnectGuideActivity"
+            android:exported="false"
+            android:label="首次连接引导"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
