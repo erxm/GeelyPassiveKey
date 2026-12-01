@@ -152,6 +152,7 @@ public class MainActivity extends Activity {
     private Switch autoUnlockSwitch;
     private Switch autoLockSwitch;
     private Switch blockChargingSwitch;
+    private Switch powerSaveSwitch;
     private Button manualUnlockButton;
     private Button manualLockButton;
     private TextView manualControlView;
@@ -690,6 +691,10 @@ public class MainActivity extends Activity {
         autoUnlockSwitch = switchToggle();
         autoLockSwitch = switchToggle();
         blockChargingSwitch = switchToggle();
+        powerSaveSwitch = switchToggle();
+        settingSwitches = true;
+        powerSaveSwitch.setChecked(new VehicleIdentityStore(this).isPowerSaveEnabled());
+        settingSwitches = false;
         autoUnlockSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (settingSwitches) return;
             if (service != null) service.setAutoUnlockEnabled(isChecked);
@@ -707,12 +712,24 @@ public class MainActivity extends Activity {
             }
             refreshUi();
         });
+        powerSaveSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (settingSwitches) return;
+            if (service != null) {
+                service.setPowerSaveEnabled(isChecked);
+            } else {
+                new VehicleIdentityStore(MainActivity.this).setPowerSaveEnabled(isChecked);
+            }
+            refreshUi();
+        });
         addSwitchRow(automationCard, "靠近自动解锁", "接近信号达到阈值时，只解锁一次",
                 autoUnlockSwitch, false);
         addSwitchRow(automationCard, "离开自动上锁", "持续远离达到确认时间后上锁，断连不会误锁",
                 autoLockSwitch, false);
         addSwitchRow(automationCard, "插线禁控", "有线充电时禁止自动与手动解闭锁",
-                blockChargingSwitch, true);
+                blockChargingSwitch, false);
+        addSwitchRow(automationCard, "智能省电模式",
+                "离车息屏3分钟自动降频蓝牙扫描与后台轮询，见车/亮屏秒切全速，不影响解闭锁",
+                powerSaveSwitch, true);
         controlsPage.addView(automationCard, cardLp());
 
         addSection(controlsPage, "距离判定");
@@ -1121,6 +1138,10 @@ public class MainActivity extends Activity {
                             + (status.multiCarAutoMode ? " · 多车自动" : "") + "\n"
                             + "鉴权观察：" + status.authObserver + "\n"
                             + "连接态 RSSI：" + (status.gattConnected ? "已挂载" : "未挂载") + "\n"
+                            + "省电模式：" + (status.powerSaveEnabled
+                                    ? ("已开启 (" + (status.powerSaveAwayIdle ? "离车降频 " : "近车全速 ")
+                                    + status.scanPowerMode + ")")
+                                    : "关闭 (标准全速 " + status.scanPowerMode + ")") + "\n"
                             + "有线充电：" + (status.wiredCharging
                                     ? (status.blockWhenCharging ? "已插线 (禁控保护中)" : "已插线 (未禁控)")
                                     : "未插线") + "\n"
@@ -1154,9 +1175,11 @@ public class MainActivity extends Activity {
             autoUnlockSwitch.setChecked(status.autoUnlock);
             autoLockSwitch.setChecked(status.autoLock);
             blockChargingSwitch.setChecked(status.blockWhenCharging);
+            powerSaveSwitch.setChecked(status.powerSaveEnabled);
             autoUnlockSwitch.setEnabled(status.serviceEnabled);
             autoLockSwitch.setEnabled(status.serviceEnabled);
             blockChargingSwitch.setEnabled(status.serviceEnabled);
+            powerSaveSwitch.setEnabled(status.serviceEnabled);
             settingSwitches = false;
 
             thresholdView.setText(ThresholdSettingsForm.configuredSummary(

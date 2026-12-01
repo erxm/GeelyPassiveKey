@@ -39,6 +39,7 @@ final class VehicleIdentityStore {
     private static final String KEY_LOCK_DWELL_MS = "lock_dwell_ms";
     private static final String KEY_CONNECT_DBM = "connect_dbm";
     private static final String KEY_WIDGET_FALLBACK_ENABLED = "widget_fallback_enabled";
+    private static final String KEY_POWER_SAVE_ENABLED = "power_save_mode_enabled";
 
     static final float DEFAULT_UNLOCK_DBM = PassiveKeyDefaults.UNLOCK_DBM;
     static final float DEFAULT_LOCK_DBM = PassiveKeyDefaults.LOCK_DBM;
@@ -398,6 +399,16 @@ final class VehicleIdentityStore {
     boolean hasCustomThresholds() {
         return prefs.contains(KEY_UNLOCK_DBM) || prefs.contains(KEY_LOCK_DBM)
                 || prefs.contains(KEY_LOCK_DWELL_MS) || prefs.contains(KEY_CONNECT_DBM);
+    }
+
+    /** 智能省电模式默认关闭；开启后不影响四项触发阈值与靠近解锁响应。 */
+    boolean isPowerSaveEnabled() {
+        return prefs.getBoolean(KEY_POWER_SAVE_ENABLED, false);
+    }
+
+    /** 保存智能省电模式开关，不改变四项触发参数或车库配置。 */
+    void setPowerSaveEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_POWER_SAVE_ENABLED, enabled).apply();
     }
 
     /** 官方小组件备用控制默认关闭，必须由用户在设置页显式启用。 */

@@ -69,6 +69,8 @@ final class WidgetTokenBridge {
     private static long lastRemoteViewsIdentity;
     private static long lastConfirmAttemptForClickAtMs;
     private static boolean started;
+    private static volatile boolean powerSaveEnabled;
+    private static volatile boolean powerSaveAwayIdle;
     private static String status = "未启用（可选）";
     private static String lastDiagnostic = "widget=not_started";
 
@@ -630,6 +632,11 @@ final class WidgetTokenBridge {
         mainHandler.postDelayed(POLL_RUNNABLE, 800L);
     }
 
+    static void setPowerSaveState(boolean enabled, boolean awayIdle) {
+        powerSaveEnabled = enabled;
+        powerSaveAwayIdle = awayIdle;
+    }
+
     private static final Runnable POLL_RUNNABLE = new Runnable() {
         @Override
         public void run() {
@@ -639,7 +646,8 @@ final class WidgetTokenBridge {
             inspectRemoteViewsIfPresent(false);
             synchronized (STATE_LOCK) {
                 if (started && mainHandler != null) {
-                    mainHandler.postDelayed(this, 1200L);
+                    mainHandler.postDelayed(this,
+                            PowerSavePolicy.widgetPollIntervalMs(powerSaveEnabled, powerSaveAwayIdle));
                 }
             }
         }

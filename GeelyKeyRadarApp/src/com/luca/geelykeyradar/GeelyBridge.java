@@ -109,21 +109,18 @@ final class GeelyBridge {
     static synchronized void bindKeepAlive(Context context, OfficialBrandPolicy.Brand brandMode) {
         DiagnosticLog.initialize(context);
         if (context == null) return;
-        if (brandMode != null && brandMode != OfficialBrandPolicy.Brand.AUTO) {
-            bindKeepAlivePackage(context, OfficialBrandPolicy.packageForBrand(brandMode));
-        } else {
-            if (OfficialTarget.isConsumerInstalled(context)) {
-                bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_CONSUMER);
-            }
-            if (OfficialTarget.isGalaxyInstalled(context)) {
-                bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_GALAXY);
-            }
-            if (OfficialTarget.isLynkcoInstalled(context)) {
-                bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_LYNKCO);
-            }
-            if (OfficialTarget.isGeometryInstalled(context)) {
-                bindKeepAlivePackage(context, OfficialBrandPolicy.PKG_GEOMETRY);
-            }
+        VehicleIdentityStore store = new VehicleIdentityStore(context);
+        VehicleGarage garage = store.loadGarage();
+        List<OfficialBrandPolicy.Brand> targets = PowerSavePolicy.keepAliveBrands(
+                store.isPowerSaveEnabled(),
+                brandMode,
+                garage.activeProfiles(),
+                OfficialTarget.isConsumerInstalled(context),
+                OfficialTarget.isGalaxyInstalled(context),
+                OfficialTarget.isLynkcoInstalled(context),
+                OfficialTarget.isGeometryInstalled(context));
+        for (OfficialBrandPolicy.Brand target : targets) {
+            bindKeepAlivePackage(context, OfficialBrandPolicy.packageForBrand(target));
         }
     }
 

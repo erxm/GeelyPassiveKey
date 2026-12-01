@@ -130,6 +130,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private volatile boolean autoLock = true;
     private volatile boolean serviceEnabled = true;
     private volatile boolean blockWhenCharging = true;
+    private volatile boolean powerSaveEnabled = false;
     private volatile boolean wiredCharging = false;
     private volatile float unlockDbm = VehicleIdentityStore.DEFAULT_UNLOCK_DBM;
     private volatile float lockDbm = VehicleIdentityStore.DEFAULT_LOCK_DBM;
@@ -221,6 +222,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private volatile String lastSelfGattAddress = "";
     private String activeScanPlanKey = "";
     private String activeScanMode = "STOPPED";
+    private int activeScanPowerMode = ScanSettings.SCAN_MODE_LOW_LATENCY;
+    private boolean proximityRegistered = false;
+    private long lastInteractiveAtMs = 0L;
     private String activeTargetAddress = "";
     private String lastHandledAdvertAddress = "";
     private long lastHandledAdvertNanos;
@@ -269,6 +273,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         public boolean autoUnlock;
         public boolean autoLock;
         public boolean blockWhenCharging;
+        public boolean powerSaveEnabled;
+        public boolean powerSaveAwayIdle;
+        public String scanPowerMode = "LOW_LATENCY";
         public boolean wiredCharging;
         public boolean manualControlEnabled;
         public float unlockDbm;
@@ -372,6 +379,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         syncGarageFromStore(false);
         serviceEnabled = identityStore.isServiceEnabled();
         blockWhenCharging = identityStore.isBlockWhenChargingEnabled();
+        powerSaveEnabled = identityStore.isPowerSaveEnabled();
         autoUnlock = identityStore.isAutoUnlockEnabled();
         autoLock = identityStore.isAutoLockEnabled();
         unlockDbm = identityStore.getUnlockDbm();
@@ -385,8 +393,11 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         bluetoothAdapter = bluetoothManager != null ? bluetoothManager.getAdapter() : BluetoothAdapter.getDefaultAdapter();
         powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         screenOn = powerManager == null || powerManager.isInteractive();
-        if (!screenOn) {
-            lastScreenOffAtMs = SystemClock.elapsedRealtime();
+        long initNow = SystemClock.elapsedRealtime();
+        if (screenOn) {
+            lastInteractiveAtMs = initNow;
+        } else {
+            lastScreenOffAtMs = initNow;
         }
         if (powerManager != null) {
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GeelyPassiveKey:radar");
@@ -458,12 +469,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         clearWakeState();
         closeGatt("服务停止");
         releaseWakeLock();
-        if (sensorManager != null) {
-            try {
-                sensorManager.unregisterListener(this);
-            } catch (Throwable ignored) {
-            }
-        }
+        unregisterProximityListener();
         if (receiverRegistered) {
             try {
                 unregisterReceiver(systemReceiver);
@@ -520,6 +526,10 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         status.autoUnlock = autoUnlock;
         status.autoLock = autoLock;
         status.blockWhenCharging = blockWhenCharging;
+        status.powerSaveEnabled = powerSaveEnabled;
+        status.powerSaveAwayIdle = isAwayIdleState(now);
+        status.scanPowerMode = activeScanPowerMode == ScanSettings.SCAN_MODE_BALANCED
+                ? "BALANCED" : "LOW_LATENCY";
         status.wiredCharging = wiredCharging;
         status.manualControlEnabled = running && serviceEnabled && !isChargingBlocked()
                 && !isDriving(now) && now >= nextManualControlAtMs;
@@ -938,6 +948,25 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     /**
      * 插充电线后禁止解闭锁开关（USB/AC 有线充电认为人在驾驶室或调试中，无线充电不拦截）。
      */
+    public boolean isPowerSaveEnabled() {
+        return powerSaveEnabled;
+    }
+
+    public void setPowerSaveEnabled(boolean enabled) {
+        powerSaveEnabled = enabled;
+        identityStore.setPowerSaveEnabled(enabled);
+        long now = SystemClock.elapsedRealtime();
+        if (serviceEnabled) {
+            GeelyBridge.bindKeepAlive(this, garage.brandMode);
+            syncProximityListener(now);
+            syncScanPowerModeIfNeeded(now, !enabled);
+            WidgetTokenBridge.setPowerSaveState(enabled, isAwayIdleState(now));
+        }
+        DiagnosticLog.event("Power", "POWER_SAVE_SET", "enabled=" + enabled);
+        appendLog("智能省电模式: " + (enabled ? "开（离车息屏自动降频，见车/亮屏秒恢复）" : "关（标准全速）"));
+        updateNotificationIfNeeded(true);
+    }
+
     public void setBlockWhenChargingEnabled(boolean enabled) {
         blockWhenCharging = enabled;
         identityStore.setBlockWhenChargingEnabled(enabled);
@@ -1008,6 +1037,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             lastAction = "服务已启用，等待车辆";
             lastZone = "不在车辆附近 (无信号)";
             appendLog("✓ 已开启无感进出总开关，恢复 BLE 扫描与自动解闭锁");
+            syncProximityListener(SystemClock.elapsedRealtime());
             WidgetTokenBridge.start(this);
             GeelyBridge.bindKeepAlive(this);
             ServiceWatchdogReceiver.schedule(this);
@@ -1017,6 +1047,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             WidgetTokenBridge.stop();
             ServiceWatchdogReceiver.cancel(this);
             stopBleScan();
+            unregisterProximityListener();
             closeGatt("用户关闭无感进出总开关");
             releaseWakeLock();
             logic.reset();
@@ -1276,8 +1307,11 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 bleScanner.stopScan(scanCallback);
             } catch (Throwable ignored) {
             }
+            PowerSavePolicy.ScanPowerMode desiredPowerMode = desiredScanPowerMode(now);
+            int androidScanMode = desiredPowerMode == PowerSavePolicy.ScanPowerMode.BALANCED
+                    ? ScanSettings.SCAN_MODE_BALANCED : ScanSettings.SCAN_MODE_LOW_LATENCY;
             ScanSettings settings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setScanMode(androidScanMode)
                     .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
                     .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
                     .setReportDelay(0L)
@@ -1287,11 +1321,13 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             bleScanner.startScan(filters, settings, scanCallback);
             activeScanPlanKey = plan.key;
             activeScanMode = plan.mode;
+            activeScanPowerMode = androidScanMode;
             isScanning = true;
             lastScanStartAtMs = SystemClock.elapsedRealtime();
+            String modeLabel = androidScanMode == ScanSettings.SCAN_MODE_BALANCED ? "BALANCED" : "LOW_LATENCY";
             DiagnosticLog.detail("Scan", "SCAN_START", "filters=" + filters.size() + " filter_mode=" + plan.mode
-                    + " mode=LOW_LATENCY report_delay_ms=0 " + environmentDiagnostic());
-            appendDiagnostic("开始硬件过滤低延迟扫描（支持息屏扫描与本车自动识别） · " + plan.mode);
+                    + " mode=" + modeLabel + " report_delay_ms=0 " + environmentDiagnostic());
+            appendDiagnostic("开始硬件过滤扫描(" + modeLabel + ") · " + plan.mode);
             updateNotificationIfNeeded(true);
         } catch (SecurityException se) {
             appendLog("蓝牙扫描权限不足: " + se.getMessage());
@@ -1460,6 +1496,11 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 diagnostics.increment("scan_other_vehicle");
                 recordScanMatch(ad, match.name(), now);
                 return;
+            }
+            if (powerSaveEnabled && activeScanPowerMode != ScanSettings.SCAN_MODE_LOW_LATENCY) {
+                lastTargetAdvertAtMs = Math.max(lastTargetAdvertAtMs, now);
+                lastVehicleSignalAtMs = Math.max(lastVehicleSignalAtMs, now);
+                syncScanPowerModeIfNeeded(now, true);
             }
             recordFirstCandidate(ad, match, now);
             if (liveTrace.lastAt(LiveActivityTrace.Step.SCAN_FOUND) == 0L
@@ -3074,7 +3115,8 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                     appendDiagnostic("请求 RSSI 失败: " + error.getClass().getSimpleName());
                 }
             }
-            handler.postDelayed(this, GATT_POLL_MS);
+            handler.postDelayed(this,
+                    PowerSavePolicy.gattPollIntervalMs(powerSaveEnabled, isDriving(now)));
         }
     };
 
@@ -3111,12 +3153,14 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     /** 首次收到本车广播即延长息屏保活，覆盖后续官方鉴权和远离确认。 */
     private void refreshWakeLock(long now) {
         if (wakeLock == null) return;
+        long nearMs = PowerSavePolicy.wakeLockNearMs(powerSaveEnabled);
+        long bootstrapMs = PowerSavePolicy.wakeLockBootstrapMs(powerSaveEnabled);
         boolean need = serviceEnabled && !screenOn && (
                 geelyConnected
                         || gattConnected
                         || pendingControl.getAction() != PassiveKeyLogic.Action.NONE
-                        || (lastTargetAdvertAtMs > 0L && (now - lastTargetAdvertAtMs) < WAKE_LOCK_NEAR_MS)
-                        || (lastScreenOffAtMs > 0L && (now - lastScreenOffAtMs) < WAKE_LOCK_BOOTSTRAP_MS)
+                        || (lastTargetAdvertAtMs > 0L && (now - lastTargetAdvertAtMs) < nearMs)
+                        || (lastScreenOffAtMs > 0L && (now - lastScreenOffAtMs) < bootstrapMs)
         );
         try {
             if (need) {
@@ -3194,9 +3238,35 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager == null) return;
         proximitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
-        if (proximitySensor != null) {
-            sensorManager.registerListener(this, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL);
+        syncProximityListener(SystemClock.elapsedRealtime());
+    }
+
+    private void syncProximityListener(long now) {
+        if (sensorManager == null || proximitySensor == null) return;
+        long lastActivity = Math.max(lastTargetAdvertAtMs, lastVehicleSignalAtMs);
+        boolean shouldKeep = PowerSavePolicy.shouldKeepProximityListener(
+                powerSaveEnabled, serviceEnabled, geelyConnected, gattConnected, lastActivity, now);
+        if (shouldKeep && !proximityRegistered) {
+            try {
+                proximityRegistered = sensorManager.registerListener(
+                        this, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL);
+            } catch (Throwable ignored) {
+            }
+        } else if (!shouldKeep && proximityRegistered) {
+            unregisterProximityListener();
         }
+    }
+
+    private void unregisterProximityListener() {
+        if (sensorManager != null && proximityRegistered) {
+            try {
+                sensorManager.unregisterListener(this);
+            } catch (Throwable ignored) {
+            }
+        }
+        proximityRegistered = false;
+        proximityCovered = false;
+        pendingProximityCovered = false;
     }
 
     /** 遮挡状态连续稳定八百毫秒才切换，只补偿接近信号。 */
@@ -3233,10 +3303,14 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private void handleInteractiveResume(long now, String reason) {
         if (lastInteractiveResumeAtMs > 0L && now - lastInteractiveResumeAtMs < 1000L) return;
         lastInteractiveResumeAtMs = now;
+        lastInteractiveAtMs = now;
         screenOn = true;
         releaseWakeLock();
+        WidgetTokenBridge.setPowerSaveState(powerSaveEnabled, false);
         if (!isScanning && bluetoothAdapter != null && bluetoothAdapter.isEnabled()) {
             startBleScan();
+        } else {
+            syncScanPowerModeIfNeeded(now, true);
         }
         runScanHealthWatchdog(now, true);
         KeyNotificationBridgeService.requestImmediateRecovery(this);
@@ -3505,6 +3579,46 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         }
     }
 
+    private boolean isAwayIdleState(long now) {
+        return PowerSavePolicy.isAwayIdle(
+                powerSaveEnabled, serviceEnabled, screenOn,
+                geelyConnected, gattConnected,
+                pendingControl.getAction() != PassiveKeyLogic.Action.NONE,
+                !wakeGate.activeAddress().isEmpty(),
+                Math.max(lastTargetAdvertAtMs, lastVehicleSignalAtMs),
+                lastInteractiveAtMs, lastScreenOffAtMs, now);
+    }
+
+    private PowerSavePolicy.ScanPowerMode desiredScanPowerMode(long now) {
+        return PowerSavePolicy.desiredScanPowerMode(
+                powerSaveEnabled, serviceEnabled, screenOn,
+                geelyConnected, gattConnected,
+                pendingControl.getAction() != PassiveKeyLogic.Action.NONE,
+                !wakeGate.activeAddress().isEmpty(),
+                Math.max(lastTargetAdvertAtMs, lastVehicleSignalAtMs),
+                lastInteractiveAtMs, lastScreenOffAtMs, now);
+    }
+
+    private void syncScanPowerModeIfNeeded(long now, boolean urgentUpgrade) {
+        if (!serviceEnabled || !isScanning || compatibilityCaptureSession != null) return;
+        PowerSavePolicy.ScanPowerMode desired = desiredScanPowerMode(now);
+        int desiredAndroidMode = desired == PowerSavePolicy.ScanPowerMode.BALANCED
+                ? ScanSettings.SCAN_MODE_BALANCED : ScanSettings.SCAN_MODE_LOW_LATENCY;
+        if (desiredAndroidMode == activeScanPowerMode) return;
+        long delay = SCAN_RESTART_BUDGET.delayMs(now);
+        if (delay > 0L) {
+            if (urgentUpgrade && !handler.hasCallbacks(restartScanRunnable)) {
+                handler.postDelayed(restartScanRunnable, delay);
+            }
+            return;
+        }
+        DiagnosticLog.event("Power", "SCAN_POWER_MODE_SWITCH",
+                "from=" + (activeScanPowerMode == ScanSettings.SCAN_MODE_BALANCED ? "BALANCED" : "LOW_LATENCY")
+                        + " to=" + desired + " urgent=" + urgentUpgrade);
+        stopBleScan();
+        startBleScan();
+    }
+
     private final Runnable tickRunnable = new Runnable() {
         /** 维护官方状态、请求期限和测距通道；未收到样本绝不当作已经远离。 */
         @Override
@@ -3576,10 +3690,23 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 lastRssiWarningAtMs = now;
                 appendLog("银河钥匙已连接，但测距暂无新样本，无法判定远离 | " + signalDiagnostic(now));
             }
+            boolean awayIdle = isAwayIdleState(now);
+            WidgetTokenBridge.setPowerSaveState(powerSaveEnabled, awayIdle);
+            syncProximityListener(now);
+            syncScanPowerModeIfNeeded(now, false);
             refreshWakeLock(now);
-            runScanHealthWatchdog(now, false);
+            if (!(powerSaveEnabled && activeScanPowerMode == ScanSettings.SCAN_MODE_BALANCED && !screenOn)) {
+                runScanHealthWatchdog(now, false);
+            }
             updateNotificationIfNeeded(false);
-            handler.postDelayed(this, 500L);
+            long tickDelayMs = PowerSavePolicy.tickIntervalMs(
+                    powerSaveEnabled, serviceEnabled, screenOn,
+                    notifConnected, gattConnected,
+                    pendingControl.getAction() != PassiveKeyLogic.Action.NONE,
+                    !wakeGate.activeAddress().isEmpty(),
+                    Math.max(lastTargetAdvertAtMs, lastVehicleSignalAtMs),
+                    lastInteractiveAtMs, lastScreenOffAtMs, now);
+            handler.postDelayed(this, tickDelayMs);
         }
     };
 
@@ -3725,7 +3852,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private String environmentDiagnostic() {
         try {
             Runtime runtime = Runtime.getRuntime();
-            return "run=" + serviceRun + " enabled=" + serviceEnabled + " auto_unlock=" + autoUnlock
+            return "run=" + serviceRun + " enabled=" + serviceEnabled + " power_save=" + powerSaveEnabled
+                    + " scan_power=" + (activeScanPowerMode == ScanSettings.SCAN_MODE_BALANCED ? "BALANCED" : "LOW_LATENCY")
+                    + " auto_unlock=" + autoUnlock
                     + " auto_lock=" + autoLock + " connect_dbm=" + connectDbm
                 + " wired=" + wiredCharging + " block_charging=" + blockWhenCharging
                     + " bluetooth_permission=" + hasBluetoothPermission()
