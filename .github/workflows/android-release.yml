@@ -276,7 +276,10 @@ jobs:
           MANIFEST_URL="https://geelyupdate.mq.lucadesign.uk/update.json?refresh=1"
           for attempt in 1 2 3 4 5; do
             if MANIFEST="$(curl -fsS --max-time 30 -A "GeelyPassiveKey-release/${VERSION_NAME}" "$MANIFEST_URL")"; then
-              break
+              if [ "$(jq -r '.versionName // empty' <<<"$MANIFEST")" = "$VERSION_NAME" ] \
+                && [ "$(jq -r '.versionCode // empty' <<<"$MANIFEST")" = "$VERSION_CODE" ]; then
+                break
+              fi
             fi
             sleep $((attempt * 5))
           done
