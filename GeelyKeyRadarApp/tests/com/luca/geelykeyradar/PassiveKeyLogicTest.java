@@ -50,6 +50,8 @@ public final class PassiveKeyLogicTest {
         nativeApproachLockRecoversOnceWhileStillNear();
         nativeApproachLockRejectsStaleOrManualLock();
         projectDefaultsMatchAdjustedSettings();
+        defaultOfficialConnectRespectsUnlockThreshold();
+        defaultOfficialConnectUnlocksIfFreshSampleAlreadyNear();
         System.out.println("PassiveKeyLogicTest passed");
     }
 
@@ -184,8 +186,8 @@ public final class PassiveKeyLogicTest {
     private static void officialConnectedFiresUnlockAndSilenceRearms() {
         PassiveKeyLogic logic = legacyLogic();
         // 银河抢先连上车机导致广播停止时，onOfficialConnected 应立即触发一次解锁
-        check(logic.onOfficialConnected(1_000L, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "银河蓝牙刚连上时应立即触发解锁");
+        check(logic.onOfficialConnected(1_000L, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式开启时，银河蓝牙刚连上应立即触发解锁");
         logic.onControlSent(PassiveKeyLogic.Action.UNLOCK, 1_000L);
         check(logic.onOfficialConnected(2_000L, false, true) == PassiveKeyLogic.Action.NONE,
                 "同一接近会话不得重复触发");
@@ -193,8 +195,8 @@ public final class PassiveKeyLogicTest {
         logic.onOfficialDisconnected(5_000L);
         check(!logic.onTick(10_000L, false, false), "未满 12s 不应提前重置");
         check(logic.onTick(18_000L, false, false), "断开且无近场信号满 12s 应自动重新武装");
-        check(logic.onOfficialConnected(20_000L, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "重新武装后再次靠近连接应允许再次解锁");
+        check(logic.onOfficialConnected(20_000L, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式重新武装后再次靠近连接应允许再次解锁");
     }
 
     /** 六秒近场保护与四点五秒驻留同时累计，不再串行等十点五秒。 */
@@ -357,10 +359,10 @@ public final class PassiveKeyLogicTest {
     private static void staleFarSignalDoesNotBlockOfficialConnection() {
         PassiveKeyLogic logic = legacyLogic();
         logic.onSample(-95f, 1_000L, false, false, true, true);
-        check(logic.onOfficialConnected(2_000L, false, true) == PassiveKeyLogic.Action.NONE,
+        check(logic.onOfficialConnected(2_000L, false, true, true) == PassiveKeyLogic.Action.NONE,
                 "新鲜的远场仍要阻止远处解锁");
-        check(logic.onOfficialConnected(4_001L, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "过期远场不能永久吞掉新的官方连接就绪");
+        check(logic.onOfficialConnected(4_001L, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式下过期远场不能永久吞掉新的官方连接就绪");
     }
 
     /** 已确认未发送的解锁耗尽预算后，车主远离再回到近场可恢复，即使官方始终连接。 */
@@ -407,8 +409,8 @@ public final class PassiveKeyLogicTest {
         logic.onControlSent(PassiveKeyLogic.Action.LOCK, lockAt);
         logic.onOfficialDisconnected(lockAt + 1_000L);
         check(logic.onTick(lockAt + 13_000L, false, false), "断连且离开足够久应结束旧会话");
-        check(logic.onOfficialConnected(lockAt + 14_000L, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "新会话里官方先完成连接时仍应处理即时解锁");
+        check(logic.onOfficialConnected(lockAt + 14_000L, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式下新会话里官方先完成连接时仍应处理即时解锁");
     }
 
     /** 即使已重武装，官方重连时有新鲜远场证据也不能远处解锁。 */
@@ -455,8 +457,8 @@ public final class PassiveKeyLogicTest {
         PassiveKeyLogic logic = legacyLogic();
         long connectedAt = 10_000L;
         logic.onSample(-86f, connectedAt - 4_416L, false, false, true, true);
-        check(logic.onOfficialConnected(connectedAt, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "官方鉴权就绪仍应提前解锁，不修改原有解锁距离");
+        check(logic.onOfficialConnected(connectedAt, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式下官方鉴权就绪提前解锁");
         logic.onControlSent(PassiveKeyLogic.Action.UNLOCK, connectedAt + 5L);
         float[] approaching = {-89f, -89f, -88.5f, -88f, -87.5f, -87f, -86.5f,
                 -86f, -85f, -84.5f, -84f, -83f, -82.5f};
@@ -476,7 +478,7 @@ public final class PassiveKeyLogicTest {
     /** 提前解锁后停在远距边界，不能仅因保护计时结束自动上锁。 */
     private static void remainingAtEarlyUnlockDistanceDoesNotLock() {
         PassiveKeyLogic logic = legacyLogic();
-        logic.onOfficialConnected(1_000L, false, true);
+        logic.onOfficialConnected(1_000L, false, true, true);
         logic.onControlSent(PassiveKeyLogic.Action.UNLOCK, 1_005L);
         for (long time = 1_500L; time <= 31_000L; time += 500L) {
             check(logic.onSample(-86f, time, true, false, true, true) == PassiveKeyLogic.Action.NONE,
@@ -487,7 +489,7 @@ public final class PassiveKeyLogicTest {
     /** 提前解锁但没有走到车旁便转身离开，仍可凭同源持续变弱确认远离，避免留下未锁车辆。 */
     private static void abortedEarlyApproachStillLocksAfterRealWeakening() {
         PassiveKeyLogic logic = legacyLogic();
-        logic.onOfficialConnected(1_000L, false, true);
+        logic.onOfficialConnected(1_000L, false, true, true);
         logic.onControlSent(PassiveKeyLogic.Action.UNLOCK, 1_005L);
         for (long time = 1_500L; time <= 12_000L; time += 500L) {
             float distance = time <= 3_000L ? -86f : -89f;
@@ -595,8 +597,8 @@ public final class PassiveKeyLogicTest {
         }
         check(logic.diagnosticSnapshot(12_000L).contains("manual_lock_latched=false"),
                 "真实离开后应清除手动锁存");
-        check(logic.onOfficialConnected(20_000L, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "下一次实际接近仍应正常自动解锁");
+        check(logic.onOfficialConnected(20_000L, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式下下一次实际接近仍应正常自动解锁");
     }
 
     /** 手动上锁后自然离开至无信号，沿用原静默重新武装规则。 */
@@ -607,8 +609,8 @@ public final class PassiveKeyLogicTest {
         logic.onOfficialDisconnected(3_000L);
         check(!logic.onTick(13_500L, false, false), "静默不足十二秒不得恢复自动解锁");
         check(logic.onTick(14_000L, false, false), "实际离开并断连静默后应恢复");
-        check(logic.onOfficialConnected(15_000L, false, true) == PassiveKeyLogic.Action.UNLOCK,
-                "离开后的新官方连接应恢复原自动解锁");
+        check(logic.onOfficialConnected(15_000L, false, true, true) == PassiveKeyLogic.Action.UNLOCK,
+                "兼容模式下离开后的新官方连接应恢复原自动解锁");
     }
 
     /** 用户再点手动解锁可立即解除手动上锁锁存，随后正常监测远离。 */
@@ -749,6 +751,45 @@ public final class PassiveKeyLogicTest {
         check(logic.getLockDbm() == -85.0f, "项目默认上锁阈值应为 -85");
         check(logic.getLockDwellMs() == 2000L, "项目默认上锁确认时长应为 2 秒");
         check(PassiveKeyDefaults.CONNECT_DBM == -95.0f, "项目默认连接触发应为 -95");
+    }
+
+
+    /** 回放日志 55c2e47f：默认必须达到用户设定的解锁阈值才解锁，远场 -95/-90 预连或未收样不得抢跑。 */
+    private static void defaultOfficialConnectRespectsUnlockThreshold() {
+        PassiveKeyLogic logic = new PassiveKeyLogic();
+        logic.setThresholds(-73.0f, -85.0f, 2000L);
+        check(logic.onOfficialConnected(10_000L, false, true) == PassiveKeyLogic.Action.NONE,
+                "未采集到新鲜 RSSI 时，官方连上不得无条件提前解锁");
+        check("WAIT_RSSI_SAMPLE".equals(logic.getLastOfficialDecision()),
+                "原因应记录为 WAIT_RSSI_SAMPLE");
+        check(!logic.hasBeenNear() && !logic.isApproachLatched(),
+                "未到解锁阈值前不得假定人已近车");
+
+        float[] farAndApproaching = {-100.0f, -94.3f, -91.0f, -87.7f, -80.0f, -76.0f, -73.5f};
+        for (int i = 0; i < farAndApproaching.length; i++) {
+            long t = 10_100L + i * 500L;
+            check(logic.onSample(farAndApproaching[i], farAndApproaching[i], t,
+                            true, false, true, true, "GATT") == PassiveKeyLogic.Action.NONE,
+                    "未达到 -73.0 dBm 前不得解锁（当前 " + farAndApproaching[i] + "）");
+        }
+        check(logic.onOfficialConnected(13_700L, false, true) == PassiveKeyLogic.Action.NONE
+                        && "WAIT_UNLOCK_THRESHOLD".equals(logic.getLastOfficialDecision()),
+                "处于 -85..-73 缓冲带时也不得抢跑解锁");
+        check(logic.onSample(-73.0f, -73.0f, 14_000L, true, false, true, true, "GATT")
+                        == PassiveKeyLogic.Action.UNLOCK,
+                "真正走到 -73.0 dBm 时必须立即触发解锁");
+    }
+
+    /** 若官方连接前广播已经达到解锁阈值，车机停发广播时允许官方连接边沿立即补发解锁。 */
+    private static void defaultOfficialConnectUnlocksIfFreshSampleAlreadyNear() {
+        PassiveKeyLogic logic = new PassiveKeyLogic();
+        logic.setThresholds(-73.0f, -85.0f, 2000L);
+        check(logic.onSample(-70.0f, -70.0f, 10_000L, false, false, false, true, "SCAN")
+                == PassiveKeyLogic.Action.NONE, "先记录新鲜近场信号");
+        check(logic.onOfficialConnected(11_000L, false, true) == PassiveKeyLogic.Action.UNLOCK,
+                "已有 >= -73.0 dBm 的新鲜样本时，官方就绪应立即解锁");
+        check("OFFICIAL_READY_UNLOCK".equals(logic.getLastOfficialDecision()),
+                "近场就绪补发解锁应记录 OFFICIAL_READY_UNLOCK");
     }
 
     /** 既有算法回归固定使用旧基线，避免默认值调整掩盖状态机行为变化。 */

@@ -403,6 +403,15 @@ final class PassiveKeyLogic {
      * 直接触发一次解锁并闩锁本次接近会话，后续由连接态 GATT RSSI 负责监测离开自动上锁。
      */
     synchronized Action onOfficialConnected(long nowMs, boolean driving, boolean autoUnlock) {
+        return onOfficialConnected(nowMs, driving, autoUnlock, false);
+    }
+
+    /**
+     * 默认必须由新鲜 RSSI 达到用户设定的 unlockDbm 才解锁；仅在已采到 >= unlockDbm 的新鲜近场样本，
+     * 或用户显式开启“连上官方端即刻解锁（兼容旧模式）”时，才在官方连接边沿直接解锁。
+     */
+    synchronized Action onOfficialConnected(long nowMs, boolean driving, boolean autoUnlock,
+                                            boolean immediateUnlockOnConnect) {
         officialDisconnectedAtMs = 0L;
         if (manualLockLatched) {
             return officialDecision(Action.NONE, "MANUAL_LOCK_LATCHED", nowMs);
@@ -411,10 +420,23 @@ final class PassiveKeyLogic {
             return officialDecision(Action.NONE, pendingAction != Action.NONE
                     ? "CONTROL_PENDING" : "RETURN_CONFIRMATION", nowMs);
         }
-        boolean freshFar = lastSampleAtMs > 0L && (nowMs - lastSampleAtMs) <= SIGNAL_STALE_MS
-                && lastDistanceDbm <= lockDbm;
+        boolean freshSample = lastSampleAtMs > 0L && (nowMs - lastSampleAtMs) <= SIGNAL_STALE_MS;
+        boolean freshFar = freshSample && lastDistanceDbm <= lockDbm;
         if (freshFar) {
             return officialDecision(Action.NONE, "FRESH_FAR_SIGNAL", nowMs);
+        }
+        if (driving) {
+            if (immediateUnlockOnConnect) {
+                hasBeenNear = true;
+                approachLatched = true;
+            }
+            return officialDecision(Action.NONE, "DRIVING_OR_WIRED_BLOCK", nowMs);
+        }
+        boolean freshNearUnlock = freshSample && Float.isFinite(lastApproachDbm)
+                && lastApproachDbm >= unlockDbm;
+        if (!immediateUnlockOnConnect && !freshNearUnlock) {
+            return officialDecision(Action.NONE,
+                    freshSample ? "WAIT_UNLOCK_THRESHOLD" : "WAIT_RSSI_SAMPLE", nowMs);
         }
         hasBeenNear = true;
         if (!approachLatched) {
@@ -422,11 +444,6 @@ final class PassiveKeyLogic {
             lastApproachAtMs = nowMs;
             farSinceMs = 0L;
             resetLockDwell();
-        }
-
-        if (driving) {
-            approachLatched = true;
-            return officialDecision(Action.NONE, "DRIVING_OR_WIRED_BLOCK", nowMs);
         }
         if (!autoUnlock || approachLatched || unlockRequests >= MAX_REQUESTS_PER_ACTION
                 || nowMs < controlRetryAfterMs) {

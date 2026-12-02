@@ -40,6 +40,7 @@ final class VehicleIdentityStore {
     private static final String KEY_CONNECT_DBM = "connect_dbm";
     private static final String KEY_WIDGET_FALLBACK_ENABLED = "widget_fallback_enabled";
     private static final String KEY_POWER_SAVE_ENABLED = "power_save_mode_enabled";
+    private static final String KEY_UNLOCK_ON_OFFICIAL_CONNECT = "unlock_on_official_connect";
     private static final String KEY_ONBOARDING_COMPLETED = "first_connect_onboarding_completed";
     private static final String KEY_ONBOARDING_DISMISSED = "first_connect_onboarding_dismissed";
 
@@ -417,6 +418,15 @@ final class VehicleIdentityStore {
 
     void setOnboardingDismissed(boolean dismissed) {
         prefs.edit().putBoolean(KEY_ONBOARDING_DISMISSED, dismissed).apply();
+    }
+
+    /** 兼容旧模式：是否允许连上官方端后忽略解锁阈值直接解锁，默认关闭。 */
+    boolean isUnlockOnOfficialConnectEnabled() {
+        return prefs.getBoolean(KEY_UNLOCK_ON_OFFICIAL_CONNECT, false);
+    }
+
+    void setUnlockOnOfficialConnectEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_UNLOCK_ON_OFFICIAL_CONNECT, enabled).apply();
     }
 
     /** 智能省电模式默认关闭；开启后不影响四项触发阈值与靠近解锁响应。 */

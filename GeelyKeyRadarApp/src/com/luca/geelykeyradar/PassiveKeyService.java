@@ -131,6 +131,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private volatile boolean serviceEnabled = true;
     private volatile boolean blockWhenCharging = true;
     private volatile boolean powerSaveEnabled = false;
+    private volatile boolean unlockOnOfficialConnect = false;
     private volatile boolean wiredCharging = false;
     private volatile float unlockDbm = VehicleIdentityStore.DEFAULT_UNLOCK_DBM;
     private volatile float lockDbm = VehicleIdentityStore.DEFAULT_LOCK_DBM;
@@ -274,6 +275,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         public boolean autoLock;
         public boolean blockWhenCharging;
         public boolean powerSaveEnabled;
+        public boolean unlockOnOfficialConnect;
         public boolean powerSaveAwayIdle;
         public String scanPowerMode = "LOW_LATENCY";
         public boolean wiredCharging;
@@ -380,6 +382,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         serviceEnabled = identityStore.isServiceEnabled();
         blockWhenCharging = identityStore.isBlockWhenChargingEnabled();
         powerSaveEnabled = identityStore.isPowerSaveEnabled();
+        unlockOnOfficialConnect = identityStore.isUnlockOnOfficialConnectEnabled();
         autoUnlock = identityStore.isAutoUnlockEnabled();
         autoLock = identityStore.isAutoLockEnabled();
         unlockDbm = identityStore.getUnlockDbm();
@@ -527,6 +530,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         status.autoLock = autoLock;
         status.blockWhenCharging = blockWhenCharging;
         status.powerSaveEnabled = powerSaveEnabled;
+        status.unlockOnOfficialConnect = unlockOnOfficialConnect;
         status.powerSaveAwayIdle = isAwayIdleState(now);
         status.scanPowerMode = activeScanPowerMode == ScanSettings.SCAN_MODE_BALANCED
                 ? "BALANCED" : "LOW_LATENCY";
@@ -948,6 +952,18 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     /**
      * 插充电线后禁止解闭锁开关（USB/AC 有线充电认为人在驾驶室或调试中，无线充电不拦截）。
      */
+    public boolean isUnlockOnOfficialConnectEnabled() {
+        return unlockOnOfficialConnect;
+    }
+
+    public void setUnlockOnOfficialConnectEnabled(boolean enabled) {
+        unlockOnOfficialConnect = enabled;
+        identityStore.setUnlockOnOfficialConnectEnabled(enabled);
+        DiagnosticLog.event("Control", "UNLOCK_ON_OFFICIAL_CONNECT_SET", "enabled=" + enabled);
+        appendLog("连上官方即刻解锁: " + (enabled ? "开（忽略解锁强度阈值）" : "关（严格按设定解锁强度执行）"));
+        updateNotificationIfNeeded(true);
+    }
+
     public boolean isPowerSaveEnabled() {
         return powerSaveEnabled;
     }
@@ -2635,7 +2651,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         if (!geelyConnected || wakeGate.needsVerifiedEarlyPeer()
                 || !officialReadyGate.claim(hasCompleteIdentity(), serviceEnabled)) return;
         boolean blocked = isDriving(now) || isChargingBlocked();
-        PassiveKeyLogic.Action action = logic.onOfficialConnected(now, blocked, autoUnlock && !blocked);
+        PassiveKeyLogic.Action action = logic.onOfficialConnected(now, blocked, autoUnlock && !blocked, unlockOnOfficialConnect);
         DiagnosticLog.event("Decision", "OFFICIAL_READY_RESULT", "action=" + action
                 + " " + logic.diagnosticSnapshot(now));
         if (action == PassiveKeyLogic.Action.UNLOCK) {
@@ -3854,7 +3870,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             Runtime runtime = Runtime.getRuntime();
             return "run=" + serviceRun + " enabled=" + serviceEnabled + " power_save=" + powerSaveEnabled
                     + " scan_power=" + (activeScanPowerMode == ScanSettings.SCAN_MODE_BALANCED ? "BALANCED" : "LOW_LATENCY")
-                    + " auto_unlock=" + autoUnlock
+                    + " unlock_on_connect=" + unlockOnOfficialConnect + " auto_unlock=" + autoUnlock
                     + " auto_lock=" + autoLock + " connect_dbm=" + connectDbm
                 + " wired=" + wiredCharging + " block_charging=" + blockWhenCharging
                     + " bluetooth_permission=" + hasBluetoothPermission()

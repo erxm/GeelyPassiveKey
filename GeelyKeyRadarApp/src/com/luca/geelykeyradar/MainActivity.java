@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
     private Switch autoLockSwitch;
     private Switch blockChargingSwitch;
     private Switch powerSaveSwitch;
+    private Switch unlockOnConnectSwitch;
     private Button manualUnlockButton;
     private Button manualLockButton;
     private TextView manualControlView;
@@ -715,8 +716,10 @@ public class MainActivity extends Activity {
         autoLockSwitch = switchToggle();
         blockChargingSwitch = switchToggle();
         powerSaveSwitch = switchToggle();
+        unlockOnConnectSwitch = switchToggle();
         settingSwitches = true;
         powerSaveSwitch.setChecked(new VehicleIdentityStore(this).isPowerSaveEnabled());
+        unlockOnConnectSwitch.setChecked(new VehicleIdentityStore(this).isUnlockOnOfficialConnectEnabled());
         settingSwitches = false;
         autoUnlockSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (settingSwitches) return;
@@ -750,9 +753,21 @@ public class MainActivity extends Activity {
                 autoLockSwitch, false);
         addSwitchRow(automationCard, "插线禁控", "有线充电时禁止自动与手动解闭锁",
                 blockChargingSwitch, false);
+        unlockOnConnectSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (settingSwitches) return;
+            if (service != null) {
+                service.setUnlockOnOfficialConnectEnabled(isChecked);
+            } else {
+                new VehicleIdentityStore(MainActivity.this).setUnlockOnOfficialConnectEnabled(isChecked);
+            }
+            refreshUi();
+        });
         addSwitchRow(automationCard, "智能省电模式",
                 "离车息屏3分钟自动降频蓝牙扫描与后台轮询，见车/亮屏秒切全速，不影响解闭锁",
-                powerSaveSwitch, true);
+                powerSaveSwitch, false);
+        addSwitchRow(automationCard, "连上官方端即刻解锁",
+                "默认关闭（按设定解锁强度执行）；开启后连上官方钥匙即刻解锁，首次解锁更灵敏",
+                unlockOnConnectSwitch, true);
         controlsPage.addView(automationCard, cardLp());
 
         addSection(controlsPage, "距离判定");
@@ -1203,10 +1218,12 @@ public class MainActivity extends Activity {
             autoLockSwitch.setChecked(status.autoLock);
             blockChargingSwitch.setChecked(status.blockWhenCharging);
             powerSaveSwitch.setChecked(status.powerSaveEnabled);
+            unlockOnConnectSwitch.setChecked(status.unlockOnOfficialConnect);
             autoUnlockSwitch.setEnabled(status.serviceEnabled);
             autoLockSwitch.setEnabled(status.serviceEnabled);
             blockChargingSwitch.setEnabled(status.serviceEnabled);
             powerSaveSwitch.setEnabled(status.serviceEnabled);
+            unlockOnConnectSwitch.setEnabled(status.serviceEnabled);
             settingSwitches = false;
 
             thresholdView.setText(ThresholdSettingsForm.configuredSummary(
