@@ -12,6 +12,7 @@ public final class PowerSavePolicyTest {
         wakeEventsRestoreFullSpeedImmediately();
         drivingSlowsGattPollingAndAwayDetachesProximity();
         keepAliveNarrowsToGarageBrandsInPowerSave();
+        proximityApplyDelayShortensRightAfterRegistration();
         System.out.println("PowerSavePolicyTest passed");
     }
 
@@ -115,6 +116,18 @@ public final class PowerSavePolicyTest {
                 true, OfficialBrandPolicy.Brand.AUTO, Collections.singletonList(autoCar),
                 true, true, false, false);
         check(withAuto.size() == 2, "车库含未标定品牌车辆时仍保活全部已安装官方端");
+    }
+
+    private static void proximityApplyDelayShortensRightAfterRegistration() {
+        check(PowerSavePolicy.proximityApplyDelayMs(10_000L, 10_200L)
+                        == PowerSavePolicy.PROXIMITY_FAST_APPLY_DELAY_MS,
+                "刚恢复近距传感监听时应快速生效口袋补偿");
+        check(PowerSavePolicy.proximityApplyDelayMs(10_000L, 12_000L)
+                        == PowerSavePolicy.PROXIMITY_STEADY_APPLY_DELAY_MS,
+                "稳态下保持 800ms 防抖避免频繁切换");
+        check(PowerSavePolicy.proximityApplyDelayMs(0L, 12_000L)
+                        == PowerSavePolicy.PROXIMITY_STEADY_APPLY_DELAY_MS,
+                "未记录注册时间时回退稳态防抖");
     }
 
     private static void check(boolean condition, String message) {

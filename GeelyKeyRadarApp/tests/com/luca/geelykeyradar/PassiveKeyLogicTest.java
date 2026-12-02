@@ -52,6 +52,7 @@ public final class PassiveKeyLogicTest {
         projectDefaultsMatchAdjustedSettings();
         defaultOfficialConnectRespectsUnlockThreshold();
         defaultOfficialConnectUnlocksIfFreshSampleAlreadyNear();
+        rotatedAutoNearApproachUnlocksOnOfficialConnect();
         System.out.println("PassiveKeyLogicTest passed");
     }
 
@@ -790,6 +791,43 @@ public final class PassiveKeyLogicTest {
                 "已有 >= -73.0 dBm 的新鲜样本时，官方就绪应立即解锁");
         check("OFFICIAL_READY_UNLOCK".equals(logic.getLastOfficialDecision()),
                 "近场就绪补发解锁应记录 OFFICIAL_READY_UNLOCK");
+    }
+
+    /** 星愿轮换 MAC（GeelyAuto）建连前已有 >lockDbm 接近线索时，关闭即刻解锁也应顺利首解；远场与普通车型仍等待阈值。 */
+    private static void rotatedAutoNearApproachUnlocksOnOfficialConnect() {
+        VehicleIdentity starWish = new VehicleIdentity(
+                "AA:BB:CC:DD:EE:01", "GeelyAuto", "", "", "", -1, 1_000L);
+        VehicleBeacon nearRotated = new VehicleBeacon(
+                "AA:BB:CC:DD:EE:02", "GeelyAuto", -80, 10_000L, "", "", "", -1, "FDFD+NAME");
+        VehicleBeacon farRotated = new VehicleBeacon(
+                "AA:BB:CC:DD:EE:03", "GeelyAuto", -88, 10_000L, "", "", "", -1, "FDFD+NAME");
+        VehicleBeacon normalCar = new VehicleBeacon(
+                "AA:BB:CC:DD:EE:04", "GeelyVehicle123", -80, 10_000L, "23", "123", "060100003233", 0x01FE, "01FE");
+
+        check(PassiveKeyLogic.isRotatedAutoNearApproach(starWish, nearRotated, -85.0f, 14_000L),
+                "星愿新 MAC 在 15s 内收到 >lockDbm 广播应判定为有效接近线索");
+        check(!PassiveKeyLogic.isRotatedAutoNearApproach(starWish, farRotated, -85.0f, 14_000L),
+                "星愿新 MAC 远场 <=lockDbm 广播不得视作接近线索");
+        check(!PassiveKeyLogic.isRotatedAutoNearApproach(starWish, nearRotated, -85.0f, 26_000L),
+                "超过 15s 的陈旧星愿广播不得放行首解");
+        check(!PassiveKeyLogic.isRotatedAutoNearApproach(null, normalCar, -85.0f, 14_000L),
+                "普通 GeelyVehicle 车型仍按精确阈值解锁，不走星愿轮换地址宽限");
+
+        PassiveKeyLogic logic = new PassiveKeyLogic();
+        logic.setThresholds(-75.0f, -85.0f, 2000L);
+        check(logic.onOfficialConnected(14_000L, false, true, false, true)
+                == PassiveKeyLogic.Action.UNLOCK,
+                "星愿轮换 MAC 已有非远场接近线索时，官方连上应立即解锁");
+        check("OFFICIAL_READY_UNLOCK".equals(logic.getLastOfficialDecision()),
+                "星愿首解原因应为 OFFICIAL_READY_UNLOCK");
+
+        PassiveKeyLogic farLogic = new PassiveKeyLogic();
+        farLogic.setThresholds(-75.0f, -85.0f, 2000L);
+        farLogic.onSample(-88.0f, -88.0f, 13_500L, false, false, false, true, "SCAN");
+        check(farLogic.onOfficialConnected(14_000L, false, true, false, true)
+                == PassiveKeyLogic.Action.NONE
+                && "FRESH_FAR_SIGNAL".equals(farLogic.getLastOfficialDecision()),
+                "已有新鲜远场样本时仍必须优先拦截，不能误解锁");
     }
 
     /** 既有算法回归固定使用旧基线，避免默认值调整掩盖状态机行为变化。 */

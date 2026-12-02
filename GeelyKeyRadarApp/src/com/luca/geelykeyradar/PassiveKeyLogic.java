@@ -412,6 +412,17 @@ final class PassiveKeyLogic {
      */
     synchronized Action onOfficialConnected(long nowMs, boolean driving, boolean autoUnlock,
                                             boolean immediateUnlockOnConnect) {
+        return onOfficialConnected(nowMs, driving, autoUnlock, immediateUnlockOnConnect, false);
+    }
+
+    /**
+     * 对星愿等轮换 MAC 且无独立尾号/厂商前缀的车型，官方建连前扫描 RSSI 无法直接授信；
+     * 若刚建连的目标 MAC 在近 15 秒内已采到明确高于上锁阈值的接近证据（verifiedNearApproach=true），
+     * 则官方连上即可补触发首解，同时继续拦截远场预连（<= lockDbm）。
+     */
+    synchronized Action onOfficialConnected(long nowMs, boolean driving, boolean autoUnlock,
+                                            boolean immediateUnlockOnConnect,
+                                            boolean verifiedNearApproach) {
         officialDisconnectedAtMs = 0L;
         if (manualLockLatched) {
             return officialDecision(Action.NONE, "MANUAL_LOCK_LATCHED", nowMs);
@@ -434,7 +445,7 @@ final class PassiveKeyLogic {
         }
         boolean freshNearUnlock = freshSample && Float.isFinite(lastApproachDbm)
                 && lastApproachDbm >= unlockDbm;
-        if (!immediateUnlockOnConnect && !freshNearUnlock) {
+        if (!immediateUnlockOnConnect && !freshNearUnlock && !verifiedNearApproach) {
             return officialDecision(Action.NONE,
                     freshSample ? "WAIT_UNLOCK_THRESHOLD" : "WAIT_RSSI_SAMPLE", nowMs);
         }
@@ -460,6 +471,18 @@ final class PassiveKeyLogic {
         pendingAction = Action.UNLOCK;
         unlockRequests++;
         return officialDecision(Action.UNLOCK, "OFFICIAL_READY_UNLOCK", nowMs);
+    }
+
+    static boolean isRotatedAutoNearApproach(VehicleIdentity identity, VehicleBeacon evidence,
+                                             float lockDbm, long nowMs) {
+        boolean isAutoFamily = (identity != null && VehicleBeacon.isGeelyAutoName(identity.name))
+                || (evidence != null && VehicleBeacon.isGeelyAutoName(evidence.name));
+        if (!isAutoFamily || evidence == null) return false;
+        if (evidence.seenAtMs <= 0L || evidence.seenAtMs > nowMs
+                || (nowMs - evidence.seenAtMs) > 15_000L) {
+            return false;
+        }
+        return evidence.rssi < 0 && evidence.rssi > lockDbm;
     }
 
     /**

@@ -19,6 +19,9 @@ final class PowerSavePolicy {
 
     static final long AWAY_IDLE_DELAY_MS = 3 * 60 * 1000L;
     static final long PROXIMITY_DETACH_DELAY_MS = 60 * 1000L;
+    static final long PROXIMITY_FAST_APPLY_WINDOW_MS = 1_500L;
+    static final long PROXIMITY_FAST_APPLY_DELAY_MS = 100L;
+    static final long PROXIMITY_STEADY_APPLY_DELAY_MS = 800L;
     static final long NORMAL_TICK_INTERVAL_MS = 500L;
     static final long AWAY_TICK_INTERVAL_MS = 3000L;
     static final long NORMAL_GATT_POLL_MS = 500L;
@@ -91,6 +94,15 @@ final class PowerSavePolicy {
 
     static long wakeLockBootstrapMs(boolean powerSaveEnabled) {
         return powerSaveEnabled ? POWER_SAVE_WAKE_LOCK_BOOTSTRAP_MS : NORMAL_WAKE_LOCK_BOOTSTRAP_MS;
+    }
+
+    /** 刚恢复监听近距传感器时缩短首帧确认延迟，避免首次 GATT RSSI 读不到口袋补偿。 */
+    static long proximityApplyDelayMs(long registeredAtMs, long nowMs) {
+        if (registeredAtMs > 0L && nowMs >= registeredAtMs
+                && (nowMs - registeredAtMs) < PROXIMITY_FAST_APPLY_WINDOW_MS) {
+            return PROXIMITY_FAST_APPLY_DELAY_MS;
+        }
+        return PROXIMITY_STEADY_APPLY_DELAY_MS;
     }
 
     /** 省电模式下离车 60 秒即注销近距离传感器监听，见车或已连接时立即保持注册。 */

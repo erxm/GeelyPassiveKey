@@ -21,9 +21,27 @@ final class ScanFailurePolicy {
                 || errorCode == ERROR_OUT_OF_HARDWARE_RESOURCES;
     }
 
+    static final long HARD_RESET_STEP1_RETRY_MS = 5_000L;
+    static final long HARD_RESET_STEP2_RETRY_MS = 15_000L;
+    static final long HARD_RESET_MAX_RETRY_MS = 30_000L;
+
     static long retryDelayMs(int errorCode) {
         if (errorCode == ERROR_SCANNING_TOO_FREQUENTLY) return TOO_FREQUENT_RETRY_MS;
         if (requiresHardReset(errorCode)) return HARD_RESET_RETRY_MS;
         return NORMAL_RETRY_MS;
+    }
+
+    /** 连续失败时按次数指数级退避，避免 3s 高频重连打满系统 30s 扫描启动预算。 */
+    static long retryDelayMs(int errorCode, int consecutiveFailures) {
+        int count = Math.max(1, consecutiveFailures);
+        if (errorCode == ERROR_SCANNING_TOO_FREQUENTLY) {
+            if (count == 1) return TOO_FREQUENT_RETRY_MS;
+            return count == 2 ? HARD_RESET_STEP2_RETRY_MS : HARD_RESET_MAX_RETRY_MS;
+        }
+        if (requiresHardReset(errorCode)) {
+            if (count == 1) return HARD_RESET_STEP1_RETRY_MS;
+            return count == 2 ? HARD_RESET_STEP2_RETRY_MS : HARD_RESET_MAX_RETRY_MS;
+        }
+        return count >= 3 ? HARD_RESET_STEP1_RETRY_MS : NORMAL_RETRY_MS;
     }
 }
