@@ -33,6 +33,7 @@ public final class VehicleWakeGateTest {
         closeDoorNearApproachShortensMidRangeCooldown();
         pureFdfdNamedVehicleWakesOnNearPacket();
         distantOtherGeelyAutoIgnoredWhileNearRotatedAllowed();
+        renewForPendingUnlockPreservesThrottleAndAclGrace();
         System.out.println("VehicleWakeGateTest passed");
     }
 
@@ -608,6 +609,30 @@ public final class VehicleWakeGateTest {
                 "近场（>=-85）GeelyAuto 轮换仍应被选中唤醒");
         check(gate.claim(nearRotated2, learnedStarwish, true, false, true, 4600) == VehicleWakeGate.Result.SEND_SELECTED,
                 "近场 GeelyAuto 轮换仍允许唤醒官方");
+    }
+
+    /** 待发解锁续期只能延长 12 秒窗口，不得清零 1.5s 唤醒节流或 ACL 握手保护。 */
+    private static void renewForPendingUnlockPreservesThrottleAndAclGrace() {
+        VehicleIdentity learned = known();
+        VehicleTargetSelector<VehicleBeacon> targets = new VehicleTargetSelector<>();
+        VehicleWakeGate<VehicleBeacon> gate = new VehicleWakeGate<>(targets);
+        VehicleBeacon near = beacon(OLD, NAME, -52, 10_000L, PREFIX);
+        targets.observe(near, 10_000L);
+        targets.select(learned, false, 10_000L);
+
+        check(gate.claim(near, learned, true, false, true, 10_000L)
+                        == VehicleWakeGate.Result.SEND_SELECTED,
+                "首包应立即发起唤醒");
+        gate.renewForPendingUnlock(10_050L);
+        check(gate.claim(near, learned, true, false, true, 10_060L)
+                        == VehicleWakeGate.Result.THROTTLED,
+                "续期后 1.5 秒内仍必须保持节流，避免连发 8 次唤醒风暴");
+
+        gate.onAclConnected(OLD, 10_500L);
+        gate.renewForPendingUnlock(10_520L);
+        check(gate.claim(near, learned, true, false, true, 12_100L)
+                        == VehicleWakeGate.Result.WAIT_ACL_AUTH,
+                "续期不得清除已有 ACL 握手保护");
     }
 
     /** 新建独立首包场景，避免失败冷却或上一个候选污染反例。 */

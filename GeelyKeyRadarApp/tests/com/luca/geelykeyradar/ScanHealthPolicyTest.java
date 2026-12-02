@@ -8,6 +8,7 @@ public final class ScanHealthPolicyTest {
         staleCallbackEscalatesAndBacksOffUntilRealCallback();
         interactiveRecoveryProtectsFreshScanAndAvoidsDoubleFire();
         throttleAndSafetyGatesAreHonored();
+        activeLowLatencyCapsBackoffAndScreenOffRefreshesStaleScreenOnScan();
         System.out.println("ScanHealthPolicyTest passed");
     }
 
@@ -88,6 +89,33 @@ public final class ScanHealthPolicyTest {
         check(ScanHealthPolicy.evaluate(true, false, true, 300_000L,
                         10_000L, 20_000L, 0L, 1) == ScanHealthPolicy.Action.NONE,
                 "车型兼容原始抓取期间不得被普通看门狗打断");
+    }
+
+    /** 活跃 LOW_LATENCY 期退避不超过 45 秒；亮屏启动未收包就息屏时应触发一次轻量刷新。 */
+    private static void activeLowLatencyCapsBackoffAndScreenOffRefreshesStaleScreenOnScan() {
+        long base = 500_000L;
+        check(ScanHealthPolicy.evaluate(true, false, false, false, false, true,
+                        base + 44_999L, base, base - 60_000L, base, 2)
+                        == ScanHealthPolicy.Action.NONE,
+                "活跃低延迟退避未满 45 秒不得重建");
+        check(ScanHealthPolicy.evaluate(true, false, false, false, false, true,
+                        base + ScanHealthPolicy.ACTIVE_BACKOFF_STALE_MS, base, base - 60_000L, base, 2)
+                        == ScanHealthPolicy.Action.RESTART,
+                "活跃低延迟期满 45 秒必须立即恢复扫描，避免返程等满 180 秒");
+        check(ScanHealthPolicy.evaluate(true, false, false, false, false, false,
+                        base + ScanHealthPolicy.ACTIVE_BACKOFF_STALE_MS, base, base - 60_000L, base, 2)
+                        == ScanHealthPolicy.Action.NONE,
+                "切入省电 BALANCED 后仍维持 180 秒离车退避");
+
+        check(ScanHealthPolicy.shouldRefreshOnScreenOff(
+                        true, false, false, true, 100_000L, 95_000L, 80_000L),
+                "亮屏启动且至今未收包就转入息屏时，应刷新扫描防止 ROM 静默挂起");
+        check(!ScanHealthPolicy.shouldRefreshOnScreenOff(
+                        true, false, false, true, 96_000L, 95_000L, 80_000L),
+                "刚启动不足 3 秒的新扫描不立即刷新");
+        check(!ScanHealthPolicy.shouldRefreshOnScreenOff(
+                        true, false, false, false, 100_000L, 90_000L, 95_000L),
+                "息屏态启动且近期已有回调时不需要额外刷新");
     }
 
     private static void check(boolean condition, String message) {

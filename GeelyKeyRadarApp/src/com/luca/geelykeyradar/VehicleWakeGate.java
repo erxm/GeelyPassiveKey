@@ -199,12 +199,10 @@ final class VehicleWakeGate<T extends VehicleBeacon> {
         protectedAclAddress = "";
     }
 
-    /** 官方连接建立但鉴权/按钮未就绪时重置唤醒预算，防止同一接近会话被旧12秒预算挡住。 */
+    /** 官方连接建立但鉴权/按钮未就绪时仅延长 12 秒尝试窗口，保留节流与 ACL 握手保护，避免毫秒级重复唤醒风暴。 */
     void renewForPendingUnlock(long nowMs) {
         if (activeAddress.isEmpty()) return;
         startedAtMs = nowMs;
-        lastAttemptAtMs = 0L;
-        protectedAclAddress = "";
     }
 
     /** 快速路径不能拿旧学习MAC冒充本次连接；实际唯一连接采用后才解除车控/GATT门控。 */

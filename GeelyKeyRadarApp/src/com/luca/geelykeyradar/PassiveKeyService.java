@@ -157,6 +157,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private int consecutiveScanFailures = 0;
     private long nextScanRetryAtMs = 0L;
     private long lastProximityRegisteredAtMs = 0L;
+    private boolean scanStartedWhileScreenOn = false;
     private volatile long lastSampleAtMs = 0L;
     private long lastGattRssiAtMs = 0L;
     private long lastGattReadRequestedAtMs = 0L;
@@ -1342,6 +1343,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             activeScanMode = plan.mode;
             activeScanPowerMode = androidScanMode;
             isScanning = true;
+            scanStartedWhileScreenOn = screenOn;
             lastScanStartAtMs = SystemClock.elapsedRealtime();
             String modeLabel = androidScanMode == ScanSettings.SCAN_MODE_BALANCED ? "BALANCED" : "LOW_LATENCY";
             DiagnosticLog.detail("Scan", "SCAN_START", "filters=" + filters.size() + " filter_mode=" + plan.mode
@@ -2713,6 +2715,9 @@ public class PassiveKeyService extends Service implements SensorEventListener {
             clearGattAuthObservation("official_disconnected", false);
             waitForDisconnectToLearn = false;
             wakeGate.onOfficialDisconnected();
+            // 官方连接期间车机本就停播；断连时重置扫描停滞基准，不把连接期静默算成扫描器故障。
+            lastScanCallbackAtMs = now;
+            consecutiveStaleScanRestarts = 0;
             closeGatt("银河蓝牙已断开");
             logic.onOfficialDisconnected(now);
         }
@@ -3232,9 +3237,10 @@ public class PassiveKeyService extends Service implements SensorEventListener {
      * 不区分亮屏/息屏；连续两次无回调时重新获取 Adapter 与 Scanner 引用。
      */
     private void runScanHealthWatchdog(long now, boolean forceInteractive) {
+        boolean lowLatencyActive = activeScanPowerMode != ScanSettings.SCAN_MODE_BALANCED;
         ScanHealthPolicy.Action action = ScanHealthPolicy.evaluate(
                 isScanning, isOfficialConnected(), compatibilityCaptureSession != null,
-                screenOn, forceInteractive, now,
+                screenOn, forceInteractive, lowLatencyActive, now,
                 lastScanStartAtMs, lastScanCallbackAtMs, lastScanRestartAtMs,
                 consecutiveStaleScanRestarts);
         if (action == ScanHealthPolicy.Action.NONE) return;
@@ -3479,6 +3485,8 @@ public class PassiveKeyService extends Service implements SensorEventListener {
                 refreshWakeLock(now);
                 if (!isScanning && bluetoothAdapter != null && bluetoothAdapter.isEnabled()) {
                     startBleScan();
+                } else {
+                    maybeRefreshScanOnScreenOff(now);
                 }
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                 DiagnosticLog.event("Power", "SCREEN_ON", "run=" + serviceRun + " " + signalDiagnostic(now));
@@ -3681,10 +3689,26 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         if (interactive) {
             lastInteractiveAtMs = now;
             releaseWakeLock();
-        } else if (lastScreenOffAtMs == 0L || lastScreenOffAtMs < lastInteractiveAtMs) {
-            lastScreenOffAtMs = now;
+        } else {
+            if (lastScreenOffAtMs == 0L || lastScreenOffAtMs < lastInteractiveAtMs) {
+                lastScreenOffAtMs = now;
+            }
+            maybeRefreshScanOnScreenOff(now);
         }
         DiagnosticLog.event("Power", "SCREEN_STATE_SYNC", "interactive=" + interactive + " run=" + serviceRun);
+    }
+
+    private void maybeRefreshScanOnScreenOff(long now) {
+        if (!serviceEnabled || !running) return;
+        if (!ScanHealthPolicy.shouldRefreshOnScreenOff(
+                isScanning, isOfficialConnected(), compatibilityCaptureSession != null,
+                scanStartedWhileScreenOn, now, lastScanStartAtMs, lastScanCallbackAtMs)) {
+            return;
+        }
+        if (SCAN_RESTART_BUDGET.delayMs(now) > 0L) return;
+        DiagnosticLog.event("Scan", "SCAN_SCREEN_OFF_REFRESH", scanDiagnostic(now, false));
+        stopBleScan();
+        startBleScan();
     }
 
     private final Runnable tickRunnable = new Runnable() {

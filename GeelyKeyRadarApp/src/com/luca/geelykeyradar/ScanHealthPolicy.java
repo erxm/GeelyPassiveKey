@@ -10,8 +10,13 @@ final class ScanHealthPolicy {
 
     /** 后台首次停滞检查放宽到 30 秒，确保 30 秒滑窗内最多重建一次，远离 Android 5次/30秒 限频阈值。 */
     static final long STALE_CALLBACK_MS = 30_000L;
-    /** 连续 RESTART+HARD_RESET 仍零回调说明大概率离车，后台退避到 180 秒一次，减少走近时撞上重建窗口。 */
+    /** 活跃低延迟监听期（尚未切入省电 BALANCED）连续无回调退避上限：45 秒，避免短时离车返程等满 3 分钟。 */
+    static final long ACTIVE_BACKOFF_STALE_MS = 45_000L;
+    /** 连续 RESTART+HARD_RESET 仍零回调且已切入省电离车态时，退避到 180 秒一次。 */
     static final long IDLE_BACKOFF_STALE_MS = 180_000L;
+    /** 息屏切换时若距上次回调已静默满 15 秒（或亮屏启动至今零回调），做一次轻量刷新防止 ROM 挂起。 */
+    static final long SCREEN_OFF_REFRESH_STALE_MS = 15_000L;
+    static final long SCREEN_OFF_REFRESH_MIN_UPTIME_MS = 3_000L;
     /** 亮屏/解锁后若当前扫描已静默满 8 秒才重建；刚启动不足 8 秒的扫描不再被打断。 */
     static final long INTERACTIVE_STALE_CALLBACK_MS = 8_000L;
     static final long RESTART_THROTTLE_MS = 25_000L;
@@ -39,14 +44,25 @@ final class ScanHealthPolicy {
                            boolean forceInteractive, long nowMs,
                            long scanStartedAtMs, long lastCallbackAtMs,
                            long lastRestartAtMs, int consecutiveStaleRestarts) {
+        return evaluate(scanning, officialConnected, compatibilityCapture, interactive,
+                forceInteractive, false, nowMs, scanStartedAtMs, lastCallbackAtMs,
+                lastRestartAtMs, consecutiveStaleRestarts);
+    }
+
+    static Action evaluate(boolean scanning, boolean officialConnected,
+                           boolean compatibilityCapture, boolean interactive,
+                           boolean forceInteractive, boolean lowLatencyActive,
+                           long nowMs, long scanStartedAtMs, long lastCallbackAtMs,
+                           long lastRestartAtMs, int consecutiveStaleRestarts) {
         if (!scanning || officialConnected || compatibilityCapture) return Action.NONE;
         long lastEvidenceAtMs = Math.max(scanStartedAtMs, lastCallbackAtMs);
         boolean idleBackedOff = consecutiveStaleRestarts >= HARD_RESET_AFTER_RESTARTS;
+        long backoffMs = lowLatencyActive ? ACTIVE_BACKOFF_STALE_MS : IDLE_BACKOFF_STALE_MS;
         long staleMs;
         if (forceInteractive) {
             staleMs = INTERACTIVE_STALE_CALLBACK_MS;
         } else if (idleBackedOff) {
-            staleMs = IDLE_BACKOFF_STALE_MS;
+            staleMs = backoffMs;
         } else if (interactive) {
             staleMs = INTERACTIVE_STALE_CALLBACK_MS;
         } else {
@@ -57,12 +73,28 @@ final class ScanHealthPolicy {
         }
         long throttleMs = forceInteractive
                 ? INTERACTIVE_FORCE_THROTTLE_MS
-                : (idleBackedOff ? IDLE_BACKOFF_STALE_MS : RESTART_THROTTLE_MS);
+                : (idleBackedOff ? backoffMs : RESTART_THROTTLE_MS);
         if (lastRestartAtMs > 0L && nowMs - lastRestartAtMs < throttleMs) {
             return Action.NONE;
         }
         if (forceInteractive) return Action.HARD_RESET;
         return ((consecutiveStaleRestarts + 1) % HARD_RESET_AFTER_RESTARTS) == 0
                 ? Action.HARD_RESET : Action.RESTART;
+    }
+
+    /** 息屏瞬间检查当前扫描是否来自亮屏启动且未收包、或已静默较久，避免在息屏后被 ROM 静默挂起。 */
+    static boolean shouldRefreshOnScreenOff(boolean scanning, boolean officialConnected,
+                                            boolean compatibilityCapture, boolean startedWhileScreenOn,
+                                            long nowMs, long scanStartedAtMs, long lastCallbackAtMs) {
+        if (!scanning || officialConnected || compatibilityCapture) return false;
+        if (scanStartedAtMs <= 0L || nowMs < scanStartedAtMs
+                || (nowMs - scanStartedAtMs) < SCREEN_OFF_REFRESH_MIN_UPTIME_MS) {
+            return false;
+        }
+        if (startedWhileScreenOn && lastCallbackAtMs < scanStartedAtMs) {
+            return true;
+        }
+        long lastEvidenceAtMs = Math.max(scanStartedAtMs, lastCallbackAtMs);
+        return (nowMs - lastEvidenceAtMs) >= SCREEN_OFF_REFRESH_STALE_MS;
     }
 }
