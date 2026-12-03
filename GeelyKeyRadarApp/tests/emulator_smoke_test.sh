@@ -15,6 +15,7 @@ BACKUP_APK=""
 BACKUP_IDSIG=""
 HAD_APK=0
 HAD_IDSIG=0
+UI_TMP=""
 
 log() { printf '[AVD-SMOKE] %s\n' "$*"; }
 fail() { printf '[AVD-SMOKE] FAIL: %s\n' "$*" >&2; exit 1; }
@@ -34,6 +35,10 @@ cleanup() {
     fi
     if [ "$STARTED_EMULATOR" = "1" ] && [ "$KEEP_EMULATOR" != "1" ]; then
         "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
+    fi
+    if [ -n "$UI_TMP" ] && [ -d "$UI_TMP" ]; then
+        find "$UI_TMP" -type f -delete 2>/dev/null || true
+        rmdir "$UI_TMP" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
@@ -124,7 +129,10 @@ fi
 
 log "installing $APK"
 "${ADB_CMD[@]}" uninstall com.luca.geelykeyradar >/dev/null 2>&1 || true
-"${ADB_CMD[@]}" install -r -g "$APK" >/dev/null
+if ! "${ADB_CMD[@]}" install --no-incremental -r -g "$APK" >/dev/null; then
+    log "non-incremental install failed; retrying standard install"
+    "${ADB_CMD[@]}" install -r -g "$APK" >/dev/null
+fi
 
 for permission in BLUETOOTH_SCAN BLUETOOTH_CONNECT POST_NOTIFICATIONS; do
     "${ADB_CMD[@]}" shell pm grant com.luca.geelykeyradar "android.permission.$permission" \
@@ -133,11 +141,55 @@ done
 "${ADB_CMD[@]}" shell cmd notification allow_listener \
     com.luca.geelykeyradar/com.luca.geelykeyradar.KeyNotificationBridgeService >/dev/null
 
+# 跳过首次引导并注入三条历史，UI烟测必须证明首页实际显示上锁/解锁时间，
+# 同时覆盖最近一次App启动时发生过空contentDescription崩溃的访问路径。
+UI_TMP="$(mktemp -d "${TMPDIR:-/tmp}/gpk-avd-ui.XXXXXX")"
+NOW_MS="$(( $(date +%s) * 1000 ))"
+cat >"$UI_TMP/passive_key_prefs.xml" <<'EOF'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="first_connect_onboarding_completed" value="true" />
+    <boolean name="first_connect_onboarding_dismissed" value="true" />
+</map>
+EOF
+cat >"$UI_TMP/control_history.xml" <<EOF
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="recent_controls_v1">UNLOCK,MANUAL,$((NOW_MS - 300000))
+LOCK,AUTO,$((NOW_MS - 1800000))
+UNLOCK,AUTO,$((NOW_MS - 3600000))</string>
+</map>
+EOF
+"${ADB_CMD[@]}" push "$UI_TMP/passive_key_prefs.xml" /data/local/tmp/gpk-passive_key_prefs.xml >/dev/null
+"${ADB_CMD[@]}" push "$UI_TMP/control_history.xml" /data/local/tmp/gpk-control_history.xml >/dev/null
+"${ADB_CMD[@]}" shell am force-stop com.luca.geelykeyradar >/dev/null 2>&1 || true
+"${ADB_CMD[@]}" shell run-as com.luca.geelykeyradar mkdir -p shared_prefs >/dev/null
+"${ADB_CMD[@]}" shell run-as com.luca.geelykeyradar cp \
+    /data/local/tmp/gpk-passive_key_prefs.xml shared_prefs/passive_key_prefs.xml >/dev/null
+"${ADB_CMD[@]}" shell run-as com.luca.geelykeyradar cp \
+    /data/local/tmp/gpk-control_history.xml shared_prefs/control_history.xml >/dev/null
+
 "${ADB_CMD[@]}" logcat -c
 "${ADB_CMD[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 "${ADB_CMD[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 "${ADB_CMD[@]}" shell am start -W -n com.luca.geelykeyradar/.MainActivity >/dev/null
 sleep 5
+
+log "checking homepage recent lock/unlock history UI"
+UI_LOGS=""
+UI_RENDERED=0
+for _ in 1 2 3 4 5; do
+    UI_LOGS="$("${ADB_CMD[@]}" logcat -d -v brief)"
+    if printf '%s\n' "$UI_LOGS" | grep -Fq 'event=RECENT_CONTROLS_RENDERED' \
+        && printf '%s\n' "$UI_LOGS" | grep -Fq 'text=解锁 · ' \
+        && printf '%s\n' "$UI_LOGS" | grep -Fq '上锁 · '; then
+        UI_RENDERED=1
+        break
+    fi
+    sleep 1
+done
+[ "$UI_RENDERED" = "1" ] \
+    || fail "homepage recent lock/unlock history did not render with lock and unlock timestamps"
 
 PID="$("${ADB_CMD[@]}" shell pidof com.luca.geelykeyradar 2>/dev/null | tr -d '\r')"
 [ -n "$PID" ] || fail "app process did not stay alive"

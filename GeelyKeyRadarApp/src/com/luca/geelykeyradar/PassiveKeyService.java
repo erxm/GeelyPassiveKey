@@ -79,7 +79,6 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private static final long GATT_CONNECT_TIMEOUT_MS = 3500L;
     private static final long GATT_POLL_MS = 500L;
     private static final long WAKE_FALLBACK_MS = 1200L;
-    private static final long AUTH_OBSERVE_DELAY_MS = 1500L;
     private static final long AUTH_OBSERVE_TIMEOUT_MS = 7000L;
     private static final String AUTH_SERVICE_UUID = "02362aff-cf3a-11e1-efde-0002a5d5c51b";
     private static final String AUTH_NOTIFY_UUID = "02362a13-cf3a-11e1-efde-0002a5d5c51b";
@@ -219,6 +218,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
     private volatile String lastAction = "等待车辆";
     private volatile String lastZone = "等待车辆蓝牙信号";
     private volatile String lastZoneCategory = "";
+    private ControlHistoryStore controlHistoryStore;
 
     private volatile GeelyAdvertisement currentAd;
     private volatile BluetoothDevice lastObservedCarDevice;
@@ -382,6 +382,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         }
 
         identityStore = new VehicleIdentityStore(this);
+        controlHistoryStore = new ControlHistoryStore(this);
         syncGarageFromStore(false);
         serviceEnabled = identityStore.isServiceEnabled();
         blockWhenCharging = identityStore.isBlockWhenChargingEnabled();
@@ -797,6 +798,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         if (result == KeyNotificationBridgeService.ControlResult.SENT) {
             if (action == PassiveKeyLogic.Action.UNLOCK) unlockCount++;
             else lockCount++;
+            controlHistoryStore.record(action, true);
             lastManualControlMessage = label + sourceLabel(outcome.source)
                     + "指令已交给银河（未获取车锁回执），请观察车辆";
         } else if (result == KeyNotificationBridgeService.ControlResult.UNKNOWN) {
@@ -2454,6 +2456,7 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         }
         if (action == PassiveKeyLogic.Action.UNLOCK) unlockCount++;
         else lockCount++;
+        controlHistoryStore.record(action, false);
         if (action == PassiveKeyLogic.Action.LOCK) {
             lastAction = lockRetryScheduled
                     ? "上锁指令已交付（旧通知 token），等待车辆确认；将执行一次显式上锁复核"
@@ -2756,7 +2759,11 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         public void run() {
             BluetoothDevice dev = pendingAuthObserverDevice;
             pendingAuthObserverDevice = null;
-            if (dev == null || !running || !serviceEnabled || geelyConnected) return;
+            if (dev == null || !running || !serviceEnabled) return;
+            if (geelyConnected) {
+                DiagnosticLog.detail("Gatt", "AUTH_OBSERVE_SKIPPED", "reason=official_connected");
+                return;
+            }
             maybeStartAuthObserver(dev, SystemClock.elapsedRealtime());
         }
     };
@@ -2774,12 +2781,27 @@ public class PassiveKeyService extends Service implements SensorEventListener {
         }
     };
 
-    /** ACL 建立前 1.5 秒让给官方 App 完成 V2 鉴权，减少车多空口拥堵下的 GATT 竞争。 */
+    /** 近场解锁优先让官方完成 V2 鉴权；弱信号/未学习车辆保留原有观察兜底。 */
     private void scheduleAuthObserver(BluetoothDevice device) {
         handler.removeCallbacks(authObserverStartRunnable);
         pendingAuthObserverDevice = device;
         if (device == null || geelyConnected || gattAuthSuccessObserved || activeGatt != null) return;
-        handler.postDelayed(authObserverStartRunnable, AUTH_OBSERVE_DELAY_MS);
+        AuthObserverPolicy.Decision decision = AuthObserverPolicy.decide(
+                hasCompleteIdentity(), autoUnlock, lastRawRssi, unlockDbm);
+        handler.postDelayed(authObserverStartRunnable, decision.delayMs);
+        DiagnosticLog.detail("Gatt", "AUTH_OBSERVE_SCHEDULED", "delay_ms=" + decision.delayMs
+                + " reason=" + decision.reason + " raw=" + lastRawRssi
+                + " unlock_dbm=" + unlockDbm + " addr_id="
+                + DiagnosticLog.fingerprint(safeDeviceAddress(device)));
+    }
+
+    private static String safeDeviceAddress(BluetoothDevice device) {
+        if (device == null) return "";
+        try {
+            return device.getAddress();
+        } catch (SecurityException denied) {
+            return "";
+        }
     }
 
     /** ACL已到且存在单在途目标时，提前挂载官方通知特征做只读鉴权观察。 */

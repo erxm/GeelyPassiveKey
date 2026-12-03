@@ -125,6 +125,8 @@ public class MainActivity extends Activity {
     private TextView overviewVehicleMetaView;
     private TextView heroOfficialClientBadgeView;
     private TextView manualChannelHintView;
+    private TextView recentControlsView;
+    private ControlHistoryStore controlHistoryStore;
     private TextView brandModeAutoBtn;
     private TextView brandModeConsumerBtn;
     private TextView brandModeGalaxyBtn;
@@ -229,6 +231,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         DiagnosticLog.initialize(this);
         parameterProbe = new VehicleParameterProbe(this);
+        controlHistoryStore = new ControlHistoryStore(this);
         if (savedInstanceState != null) {
             exportSnapshot = savedInstanceState.getString("diagnostic_snapshot", exportSnapshot);
             actionSnapshotExportSnapshot = savedInstanceState.getString("action_snapshot_export", actionSnapshotExportSnapshot);
@@ -607,6 +610,19 @@ public class MainActivity extends Activity {
         manualStatusLp.topMargin = dp(12);
         manualCard.addView(manualControlView, manualStatusLp);
         overviewPage.addView(manualCard, cardLp());
+
+        addSection(overviewPage, "最新解闭锁");
+        LinearLayout recentControlsCard = card();
+        recentControlsCard.addView(text("最近 3 次上锁 / 解锁时间", 16, COLOR_TEXT, Typeface.BOLD));
+        recentControlsView = text("暂无解闭锁记录", 14, COLOR_TEXT, Typeface.NORMAL);
+        recentControlsView.setLineSpacing(dp(4), 1.18f);
+        LinearLayout.LayoutParams recentControlsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        recentControlsLp.topMargin = dp(10);
+        recentControlsCard.addView(recentControlsView, recentControlsLp);
+        recentControlsCard.addView(text("只记录已交给官方端的指令，不代表车辆执行回执；清空诊断日志不会清空此列表。",
+                11, COLOR_MUTED, Typeface.NORMAL), supportLp());
+        overviewPage.addView(recentControlsCard, cardLp());
 
         addSection(overviewPage, "车型与多车车库");
         LinearLayout vehicleCard = card();
@@ -1154,6 +1170,7 @@ public class MainActivity extends Activity {
         refreshUpdateUi(update);
         refreshWidgetUi(status);
         refreshOverview(status, audit, update);
+        refreshRecentControlHistory();
 
         if (status == null) {
             statusView.setText("服务：未绑定\n"
@@ -1581,6 +1598,24 @@ public class MainActivity extends Activity {
             } else {
                 maintenanceBadge.setVisibility(View.GONE);
             }
+        }
+    }
+
+    /** 首页直接读取持久化历史，服务暂未绑定时也能显示上一次运行留下的最近三条记录。 */
+    private void refreshRecentControlHistory() {
+        if (recentControlsView == null) return;
+        String text = controlHistoryStore == null
+                ? "暂无解闭锁记录" : controlHistoryStore.displayText();
+        if (!text.contentEquals(recentControlsView.getText())) {
+            recentControlsView.setText(text);
+            DiagnosticLog.detail("UI", "RECENT_CONTROLS_RENDERED",
+                    "text=" + text.replace('\n', '|'));
+        }
+        String description = "最近三次解闭锁时间。" + text.replace('\n', '。')
+                + "。仅表示指令已交付官方端，不代表车辆执行回执。";
+        CharSequence currentDescription = recentControlsView.getContentDescription();
+        if (currentDescription == null || !description.contentEquals(currentDescription)) {
+            recentControlsView.setContentDescription(description);
         }
     }
 
